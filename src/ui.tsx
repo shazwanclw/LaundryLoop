@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, CircleAlert, CircleCheck, Clock3, HelpCircle, Inbox, X } from 'lucide-react'
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { machineStateLabels } from './domain/selectors'
@@ -7,6 +7,20 @@ import type { MachineState } from './domain/types'
 
 type Tone = 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'violet'
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
+
+export const compactNavigation = '(max-width: 1023px), (max-width: 1100px) and (orientation: portrait)'
+
+export function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const media = window.matchMedia(query)
+    function update() { setMatches(media.matches) }
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [query])
+  return matches
+}
 
 export function Button({
   variant = 'secondary',
@@ -99,6 +113,43 @@ export function SectionHeading({
       </div>
       {action && <div className="section-action">{action}</div>}
     </header>
+  )
+}
+
+export function ScrollRegion({ label, children, className = '' }: {
+  label: string
+  children: ReactNode
+  className?: string
+}) {
+  const viewport = useRef<HTMLDivElement>(null)
+  const [overflow, setOverflow] = useState(false)
+  const hintId = useId()
+
+  useEffect(() => {
+    const element = viewport.current
+    if (!element) return
+    const measure = () => setOverflow(element.scrollWidth > element.clientWidth + 1)
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    if (element.firstElementChild) observer.observe(element.firstElementChild)
+    measure()
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div className="scroll-region">
+      {overflow && <p className="scroll-hint" id={hintId}>Scroll sideways to see more.</p>}
+      <div
+        className={`table-wrap ${className}`}
+        ref={viewport}
+        role={overflow ? 'region' : undefined}
+        aria-label={overflow ? label : undefined}
+        aria-describedby={overflow ? hintId : undefined}
+        tabIndex={overflow ? 0 : undefined}
+      >
+        {children}
+      </div>
+    </div>
   )
 }
 

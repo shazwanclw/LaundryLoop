@@ -7,7 +7,7 @@ import { ageLabel, counterStateLabels, currentCycle, FEED_FRESH_MINUTES, fmtDate
 import type { Command, Incident, Integration, IntegrationKind, Machine, MachineType, Shop, Workspace } from '../domain/types'
 import { canRunAutomaticClock, useWorkspace } from '../store'
 import { localDemo } from '../team/mode'
-import { ActionLink, Badge, Button, Dialog, EmptyState, Field, MachineBadge, PageHeader, Panel, SectionHeading } from '../ui'
+import { ActionLink, Badge, Button, Dialog, EmptyState, Field, MachineBadge, PageHeader, Panel, SectionHeading, ScrollRegion } from '../ui'
 import './admin.css'
 
 const sourceKinds: IntegrationKind[] = ['Vendor API', 'QR controller', 'IoT retrofit']
@@ -41,13 +41,13 @@ function AdminMetric({ label, value, icon: Icon, note }: { label: string; value:
 }
 
 function IncomingIncidents({ incidents, ws }: { incidents: Incident[]; ws: Workspace }) {
-  return incidents.length ? <div className="table-wrap"><table className="table">
+  return incidents.length ? <ScrollRegion label="Recent incidents"><table className="table">
     <thead><tr><th scope="col">Branch</th><th scope="col">Detected</th><th scope="col">State</th><th scope="col">Source</th></tr></thead>
     <tbody>{incidents.map((incident) => <tr key={incident.id}>
       <th scope="row"><Link to={`/admin/integrations?shop=${encodeURIComponent(incident.shopId)}`}>{ws.shops[incident.shopId]?.name ?? incident.shopId}</Link></th>
       <td>{fmtTime(incident.startedAt)}</td><td><IncidentBadge incident={incident} /></td><td>{ws.integrations[incident.shopId]?.kind ?? 'Feed'}</td>
     </tr>)}</tbody>
-  </table></div> : <EmptyState icon={<ShieldCheck />} title="No open feed incidents" description="Loss of telemetry will appear here when a feed disconnects." />
+  </table></ScrollRegion> : <EmptyState icon={<ShieldCheck />} title="No open feed incidents" description="Loss of telemetry will appear here when a feed disconnects." />
 }
 
 export function AdminOverview() {
@@ -158,7 +158,7 @@ export function AdminIntegrations() {
         <Field label="Integration type"><select value={kind} onChange={(event) => setKind(event.currentTarget.value)}><option value="">All sources</option>{sourceKinds.map((source) => <option key={source}>{source}</option>)}</select></Field>
         <Field label="Connection status"><select value={status} onChange={(event) => setStatus(event.currentTarget.value)}><option value="">All connections</option><option value="connected">Connected</option><option value="stale">Stale</option><option value="offline">Offline</option></select></Field>
       </div>
-      {feeds.length ? <div className="table-wrap"><table className="table admin-table">
+      {feeds.length ? <ScrollRegion label="Integration feeds"><table className="table admin-table">
         <caption className="sr-only">Integration feed health for {feeds.length} branches</caption>
         <thead><tr><th scope="col">Branch</th><th scope="col">Source</th><th scope="col">Connection</th><th scope="col">Unknown / mapped</th><th scope="col">Last observation</th><th scope="col">Feed details</th></tr></thead>
         <tbody>{feeds.map((feed) => {
@@ -168,7 +168,7 @@ export function AdminIntegrations() {
           return <tr key={feed.shopId}><th scope="row">{shop.name}<small>{shop.area}</small></th><td>{feed.kind}</td><td><FeedBadge integration={feed} now={ws.now} /></td><td>{unknown} / {machines.length}</td><td>{ageLabel(ws.now, feed.lastSeen)}</td>
             <td><Button variant="ghost" aria-label={`View feed for ${shop.name}`} onClick={() => setParams({ shop: shop.id })}>View feed</Button></td></tr>
         })}</tbody>
-      </table></div> : <EmptyState icon={<Radio />} title="No matching feeds" description="Try another branch name, source or connection status." action={<Button variant="secondary" onClick={() => { setQuery(''); setKind(''); setStatus('') }}>Clear filters</Button>} />}
+      </table></ScrollRegion> : <EmptyState icon={<Radio />} title="No matching feeds" description="Try another branch name, source or connection status." action={<Button variant="secondary" onClick={() => { setQuery(''); setKind(''); setStatus('') }}>Clear filters</Button>} />}
     </Panel>
     {selected && <FeedDetails key={selected.id} shop={selected} onClose={() => setParams({})} />}
   </div>
@@ -190,7 +190,7 @@ export function AdminAlerts() {
     <PageHeader title="Technical alerts" description="Review feed outages, acknowledge them and restore simulated connections." actions={<ActionLink to="/admin/integrations" variant="secondary">Integrations</ActionLink>} />
     <Panel>
       <div className="admin-alert-filter"><Field label="Incident status"><select value={filter} onChange={(event) => setFilter(event.currentTarget.value)}><option value="active">Active incidents</option><option value="resolved">Resolved incidents</option><option value="all">All incidents</option></select></Field></div>
-      {incidents.length ? <div className="table-wrap"><table className="table admin-table">
+      {incidents.length ? <ScrollRegion label="Technical alerts"><table className="table admin-table">
         <thead><tr><th scope="col">Incident</th><th scope="col">Branch</th><th scope="col">Affected machines</th><th scope="col">Detected (MYT)</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
         <tbody>{incidents.map((incident) => <tr key={incident.id}>
           <th scope="row">{incident.id}<small>Heartbeat unavailable</small></th>
@@ -202,7 +202,7 @@ export function AdminAlerts() {
             {incident.resolvedAt !== undefined && <span>Restored {fmtTime(incident.resolvedAt)}</span>}
           </div></td>
         </tr>)}</tbody>
-      </table></div> : <EmptyState icon={<Bell />} title="No alerts for this filter" description="Feed disconnects and recoveries appear here as one incident per outage." />}
+      </table></ScrollRegion> : <EmptyState icon={<Bell />} title="No alerts for this filter" description="Feed disconnects and recoveries appear here as one incident per outage." />}
     </Panel>
   </div>
 }
@@ -305,11 +305,11 @@ export function AdminDirectory() {
         <Field label="Owner"><select value={ownerId} onChange={(event) => setOwnerId(event.currentTarget.value)}><option value="">All owners</option>{Object.values(ws.owners).map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></Field>
         <Field label="Services"><select value={service} onChange={(event) => setService(event.currentTarget.value)}><option value="">All branches</option><option value="counter">Staffed drop-off available</option><option value="self">Self-service only</option></select></Field>
       </div>
-      {shops.length ? <div className="table-wrap"><table className="table admin-table">
+      {shops.length ? <ScrollRegion label="Laundromat directory"><table className="table admin-table">
         <thead><tr><th scope="col">Branch</th><th scope="col">Owner</th><th scope="col">Services</th><th scope="col">Machines</th><th scope="col">Feed</th><th scope="col">Public listing</th></tr></thead>
         <tbody>{shops.map((shop) => <tr key={shop.id}><th scope="row">{shop.name}<small>{shop.area}</small></th><td>{ws.owners[shop.ownerId]?.name ?? 'Unassigned'}</td><td>{shop.counter ? 'Self-service and drop-off' : 'Self-service'}</td>
           <td>{shopMachines(ws, shop.id).length}</td><td><Link to={`/admin/integrations?shop=${encodeURIComponent(shop.id)}`} aria-label={`View feed for ${shop.name}`}><FeedBadge integration={ws.integrations[shop.id]} now={ws.now} /></Link></td><td><ActionLink to={shopHref(shop.id)} variant="ghost">View listing</ActionLink></td></tr>)}</tbody>
-      </table></div> : <EmptyState icon={<Store />} title="No matching branches" description="Try changing the name, owner or service filters." />}
+      </table></ScrollRegion> : <EmptyState icon={<Store />} title="No matching branches" description="Try changing the name, owner or service filters." />}
     </Panel>
   </div>
 }
@@ -330,9 +330,9 @@ export function AdminUsers() {
     </Panel>
     <Panel>
       <SectionHeading title="Owner directory" />
-      <div className="table-wrap"><table className="table admin-table"><thead><tr><th scope="col">Owner</th><th scope="col">Demo ID</th><th scope="col">Owned branches</th></tr></thead>
+      <ScrollRegion label="Owner directory"><table className="table admin-table"><thead><tr><th scope="col">Owner</th><th scope="col">Demo ID</th><th scope="col">Owned branches</th></tr></thead>
         <tbody>{owners.map((owner) => <tr key={owner.id}><th scope="row">{owner.name}</th><td>{owner.id}</td><td>{Object.values(ws.shops).filter((shop) => shop.ownerId === owner.id).map((shop) => shop.name).join(', ') || 'No branches'}</td></tr>)}</tbody>
-      </table></div>
+      </table></ScrollRegion>
     </Panel>
   </div>
 }

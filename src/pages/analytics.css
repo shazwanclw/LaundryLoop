@@ -17,10 +17,11 @@
 .analytics-chart-data summary::marker, .analytics-definition summary::marker { color: var(--analytics-blue); }
 .analytics-chart-data th, .analytics-chart-data td { white-space: nowrap; }
 .analytics-chart-data table { width: 100%; }
-.analytics-heat-scroll { overflow: auto; padding-block: 7px; }
+.analytics-heat-scroll { padding-block: 7px; }
 .analytics-heat-grid { display: grid; grid-template-columns: 42px repeat(24, minmax(15px, 1fr)); gap: 4px; min-width: 580px; align-items: center; }
 .analytics-heat-row { display: contents; }
 .analytics-heat-label { color: var(--analytics-muted); font-size: .72rem; white-space: nowrap; }
+.analytics-heat-row > .analytics-heat-label { position: sticky; inset-inline-start: 0; background: #fff; z-index: 1; }
 .analytics-heat-grid i, .analytics-heat-key i { display: block; border-radius: 4px; background: #eff2f6; }
 .analytics-heat-grid i { height: 22px; }
 .analytics-heat-grid i[data-level='1'], .analytics-heat-key i[data-level='1'] { background: #d8e8ff; }
@@ -31,7 +32,7 @@
 .analytics-heat-key i { width: 13px; height: 13px; }
 .analytics-heat-table { width: max-content; }
 .analytics-machine-list { max-height: 440px; overflow: auto; padding: 0 3px 3px; }
-.analytics-machine { padding: 11px 2px; display: grid; grid-template-columns: minmax(112px, 1fr) minmax(57px, .72fr) 48px; gap: 12px; align-items: center; border-bottom: 1px solid var(--analytics-border); color: var(--analytics-text); text-decoration: none; }
+.analytics-machine { padding: 11px 2px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(40px, .65fr) 48px; gap: 12px; align-items: center; border-bottom: 1px solid var(--analytics-border); color: var(--analytics-text); text-decoration: none; }
 .analytics-machine:hover { background: #f3f7ff; }
 .analytics-machine-name { min-width: 0; }
 .analytics-machine-name strong, .analytics-machine-name span { display: block; }
@@ -78,4 +79,9 @@
 
 @media (max-width: 480px) {
   .customer-analytics-filters .analytics-filter-grid > :nth-child(-n + 2) { grid-column: 1 / -1; }
+  .analytics-filter-grid > :is(:first-child, :last-child) { grid-column: 1 / -1; }
+}
+
+@media (max-width: 360px) {
+  .analytics-filter-grid { grid-template-columns: minmax(0, 1fr); }
 }

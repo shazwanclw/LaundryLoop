@@ -214,6 +214,7 @@
 .activity-ticket-status > p { color: var(--activity-muted); font-size: 0.89rem; }
 .activity-order-info { color: var(--activity-muted); font-size: 0.85rem; }
 .activity-table-panel { padding: 0; overflow: clip; }
+.activity-table-panel .scroll-hint { padding-inline: 13px; }
 .activity-table { width: 100%; min-width: 31rem; }
 .activity-table td a { color: #164bc9; text-decoration: underline; text-decoration-color: #a4b6dd; text-underline-offset: 0.17em; }
 .activity-block { display: block; margin-top: 0.1rem; }

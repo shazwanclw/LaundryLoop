@@ -62,6 +62,7 @@ import {
   MachineBadge,
   PageHeader,
   Panel,
+  ScrollRegion,
   SectionHeading,
 } from '../ui'
 import './activity.css'
@@ -1291,7 +1292,7 @@ export function MyQueue() {
         <section className="activity-section">
           <SectionHeading title="Previous tickets" />
           <Panel className="activity-table-panel">
-            <div className="table-wrap">
+            <ScrollRegion label="Previous tickets">
               <table className="table activity-table">
                 <thead>
                   <tr>
@@ -1321,7 +1322,7 @@ export function MyQueue() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           </Panel>
         </section>
       )}
@@ -1857,7 +1858,7 @@ export function Reports() {
       )}
       {filtered.length > 0 ? (
         <Panel className="activity-table-panel">
-          <div className="table-wrap">
+          <ScrollRegion label="Reports">
             <table className="table activity-table">
               <thead>
                 <tr>
@@ -1895,7 +1896,7 @@ export function Reports() {
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         </Panel>
       ) : reports.length > 0 ? (
         <EmptyState

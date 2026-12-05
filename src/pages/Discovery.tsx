@@ -54,6 +54,7 @@ import {
   MachineBadge,
   PageHeader,
   Panel,
+  ScrollRegion,
   SectionHeading,
 } from '../ui'
 import './discovery.css'
@@ -458,7 +459,7 @@ export function CustomerOverview() {
             <Search size={19} aria-hidden="true" />
             <input
               aria-label="Search laundromats"
-              placeholder="Search shops or areas"
+              placeholder="Shop or area"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -1098,7 +1099,7 @@ export function LiveMachines() {
       </div>
       {visible.length ? (
         <Panel className="machine-table-panel">
-          <div className="table-wrap">
+          <ScrollRegion label="Live machine results">
             <table className="table machine-table">
               <thead>
                 <tr>
@@ -1137,7 +1138,7 @@ export function LiveMachines() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
           <div className="mobile-machine-list">
             {visible.map((machine) => (
               <MachineCard key={machine.id} ws={ws} machine={machine} showShop />
@@ -1539,7 +1540,7 @@ export function Compare() {
               </select>
             </label>
           </div>
-          <div className="table-wrap">
+          <ScrollRegion label="Laundromat comparison">
             <table className="table compare-table">
               <thead>
                 <tr>
@@ -1574,7 +1575,7 @@ export function Compare() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         </Panel>
       )}
     </div>

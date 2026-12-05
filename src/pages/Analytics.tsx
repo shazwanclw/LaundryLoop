@@ -7,7 +7,7 @@ import type { UsageAnalytics } from '../domain/analytics'
 import { fmtDate, minutesLabel, ownedShops } from '../domain/selectors'
 import type { MachineType } from '../domain/types'
 import { useWorkspace } from '../store'
-import { ActionLink, Badge, Button, EmptyState, Field, PageHeader, Panel, SectionHeading } from '../ui'
+import { ActionLink, Badge, Button, EmptyState, Field, PageHeader, Panel, SectionHeading, ScrollRegion } from '../ui'
 import './analytics.css'
 
 const day = 86_400_000
@@ -19,7 +19,6 @@ const machineOptions = [
 type TypeFilter = 'all' | MachineType
 type DateRange = 'today' | '7' | '30' | 'custom'
 
-const chartSize = { width: 480, height: 238 }
 const chartMargins = { top: 13, right: 11, left: 0, bottom: 5 }
 const grid = '#e4eaf3'
 const axis = '#4c5c75'
@@ -62,7 +61,7 @@ function CyclesChart({ data }: { data: UsageAnalytics }) {
   return <Panel className="analytics-chart-panel">
     <SectionHeading title="Completed cycles" description={data.byDay.length > 1 ? 'Cycles completed each day' : 'Cycles completed by hour'} />
     <figure className="analytics-chart" aria-label="Completed cycles bar chart">
-      <ResponsiveContainer width="100%" height={238} initialDimension={chartSize}>
+      <ResponsiveContainer width="100%" height={238}>
         <BarChart data={points} margin={chartMargins}>
           <CartesianGrid stroke={grid} strokeDasharray="3 4" vertical={false} />
           <XAxis dataKey="label" stroke={axis} tickLine={false} axisLine={false} minTickGap={22} tick={{ fontSize: 12 }} />
@@ -74,10 +73,10 @@ function CyclesChart({ data }: { data: UsageAnalytics }) {
     </figure>
     <details className="analytics-chart-data">
       <summary>View completed cycles data</summary>
-      <div className="table-wrap"><table className="table">
+      <ScrollRegion label="Completed cycles"><table className="table">
         <thead><tr><th scope="col">Period</th><th scope="col">Completed cycles</th></tr></thead>
         <tbody>{points.map((row) => <tr key={row.key}><th scope="row">{row.label}</th><td>{row.cycles}</td></tr>)}</tbody>
-      </table></div>
+      </table></ScrollRegion>
     </details>
   </Panel>
 }
@@ -87,7 +86,7 @@ type DemandPoint = { label: string; usage: number | null; comparison?: number | 
 function DemandChart({ data, series, comparisonName }: { data: DemandPoint[]; series: string; comparisonName?: string }) {
   return <>
     <figure className="analytics-chart" aria-label={`Hourly utilization for ${series}${comparisonName ? ` and ${comparisonName}` : ''}`}>
-      <ResponsiveContainer width="100%" height={238} initialDimension={chartSize}>
+      <ResponsiveContainer width="100%" height={238}>
         <LineChart data={data} margin={chartMargins}>
           <CartesianGrid stroke={grid} strokeDasharray="3 4" vertical={false} />
           <XAxis dataKey="label" stroke={axis} tickLine={false} axisLine={false} minTickGap={22} tick={{ fontSize: 12 }} />
@@ -101,10 +100,10 @@ function DemandChart({ data, series, comparisonName }: { data: DemandPoint[]; se
     </figure>
     <details className="analytics-chart-data">
       <summary>View hourly utilization data</summary>
-      <div className="table-wrap"><table className="table">
+      <ScrollRegion label="Hourly utilization"><table className="table">
         <thead><tr><th scope="col">Hour (MYT)</th><th scope="col">{series}</th>{comparisonName && <th scope="col">{comparisonName}</th>}</tr></thead>
         <tbody>{data.map((row) => <tr key={row.label}><th scope="row">{row.label}</th><td>{percentage(row.usage)}</td>{comparisonName && <td>{percentage(row.comparison ?? null)}</td>}</tr>)}</tbody>
-      </table></div>
+      </table></ScrollRegion>
     </details>
   </>
 }
@@ -112,8 +111,8 @@ function DemandChart({ data, series, comparisonName }: { data: DemandPoint[]; se
 function UsageHeatmap({ data }: { data: UsageAnalytics['byWeekday'] }) {
   return <Panel className="analytics-heatmap">
     <SectionHeading title="Weekly demand pattern" description="Average monitored utilization by day and hour (MYT)." action={<div className="analytics-heat-key"><span>Lower</span><i data-level="1" /><i data-level="2" /><i data-level="3" /><i data-level="4" /><span>Higher</span></div>} />
-    <div className="analytics-heat-scroll" aria-hidden="true">
-      <div className="analytics-heat-grid">
+    <ScrollRegion label="Weekly demand heatmap" className="analytics-heat-scroll">
+      <div className="analytics-heat-grid" aria-hidden="true">
         <span />
         {Array.from({ length: 24 }, (_, hour) => <span className="analytics-heat-label" key={hour}>{hour % 3 === 0 ? hourLabel(hour) : ''}</span>)}
         {weekdaysInOrder.map((index) => <div className="analytics-heat-row" key={index}>
@@ -124,13 +123,13 @@ function UsageHeatmap({ data }: { data: UsageAnalytics['byWeekday'] }) {
           })}
         </div>)}
       </div>
-    </div>
+    </ScrollRegion>
     <details className="analytics-chart-data">
       <summary>View weekly heatmap data</summary>
-      <div className="table-wrap"><table className="table analytics-heat-table">
+      <ScrollRegion label="Weekly heatmap data"><table className="table analytics-heat-table">
         <thead><tr><th scope="col">Day</th>{data[0].map((_, hour) => <th scope="col" key={hour}>{hourLabel(hour)}</th>)}</tr></thead>
         <tbody>{weekdaysInOrder.map((index) => <tr key={index}><th scope="row">{weekdayNames[index]}</th>{data[index].map((row, hour) => <td key={hour}>{percentage(row.utilization)}</td>)}</tr>)}</tbody>
-      </table></div>
+      </table></ScrollRegion>
     </details>
   </Panel>
 }
@@ -231,14 +230,14 @@ export function OperatorAnalytics() {
         </Panel>
         <Panel>
           <SectionHeading title="Downtime and maintenance" description="Review the cases behind reported downtime." action={<ActionLink variant="ghost" to={`/operator/maintenance${machineId ? `?machine=${encodeURIComponent(machineId)}` : ''}`}>Maintenance inbox</ActionLink>} />
-          {downtime.length > 0 ? <div className="table-wrap"><table className="table">
+          {downtime.length > 0 ? <ScrollRegion label="Downtime and maintenance"><table className="table">
             <thead><tr><th scope="col">Case</th><th scope="col">Machine</th><th scope="col">Restriction in period</th></tr></thead>
             <tbody>{downtime.map((record) => {
               const start = record.restrictedSince ?? (record.closedAt ?? ws.now) - record.downtimeMinutes * 60_000
               const restricted = Math.max(0, Math.min(record.closedAt ?? ws.now, analyticsDayStart(to) + day) - Math.max(start, analyticsDayStart(from)))
               return <tr key={record.id}><th scope="row"><Link to={`/operator/maintenance/${record.id}`}>{record.id}</Link><small className="analytics-table-detail">{record.category}</small></th><td>{ws.machines[record.machineId]?.label ?? record.machineId}</td><td>{duration(restricted / 60_000)}</td></tr>
             })}</tbody>
-          </table></div> : <p className="muted">No recorded maintenance restrictions match these filters.</p>}
+          </table></ScrollRegion> : <p className="muted">No recorded maintenance restrictions match these filters.</p>}
         </Panel>
       </div>
       <details className="analytics-definition">

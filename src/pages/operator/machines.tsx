@@ -19,7 +19,9 @@ import {
   MachineBadge,
   PageHeader,
   Panel,
+  ScrollRegion,
   SectionHeading,
+  useMediaQuery,
 } from '../../ui'
 import {
   stateOrder,
@@ -167,7 +169,8 @@ export function OperatorMachines() {
   const type = filters.value('type', 'all')
   const status = filters.value('status', 'all')
   const connection = filters.value('connection', 'all')
-  const view = filters.value('view', 'table')
+  const narrow = useMediaQuery('(max-width: 650px)')
+  const view = filters.value('view', narrow ? 'cards' : 'table')
   const ownedMachine = machineId ? ws.machines[machineId] : undefined
   const found = machines.filter((machine) => {
     const shop = ws.shops[machine.shopId]
@@ -280,7 +283,7 @@ export function OperatorMachines() {
               ))}
             </div>
           ) : (
-            <div className="table-wrap">
+            <ScrollRegion label="Machine results">
               <table className="table op-table">
                 <thead>
                   <tr>
@@ -321,7 +324,7 @@ export function OperatorMachines() {
                   })}
                 </tbody>
               </table>
-            </div>
+            </ScrollRegion>
           )
         ) : (
           <EmptyState

@@ -32,7 +32,7 @@ import { Compare, CustomerOverview, Explore, LiveMachines, ShopDetail } from './
 import { canRunAutomaticClock, useWorkspace } from './store'
 import { localDemo } from './team/mode'
 import { CloudSaveStatus } from './team/CloudPersistence'
-import { ActionLink, Badge, Button, Dialog, EmptyState, Field, PageHeader, Panel } from './ui'
+import { ActionLink, Badge, Button, compactNavigation, Dialog, EmptyState, Field, PageHeader, Panel, useMediaQuery } from './ui'
 
 function lazyPage<Name extends string>(load: () => Promise<Record<Name, ComponentType>>, name: Name) {
   return lazy(async () => ({ default: (await load())[name] }))
@@ -428,12 +428,12 @@ const mobileRoutes: Record<Role, { label: string; route: string; icon: LucideIco
   operator: [
     { label: 'Home', route: 'overview', icon: House },
     { label: 'Machines', route: 'machines', icon: WashingMachine },
-    { label: 'Maintenance', route: 'maintenance', icon: Wrench },
+    { label: 'Repairs', route: 'maintenance', icon: Wrench },
     { label: 'Queues', route: 'queues', icon: ListOrdered },
   ],
   admin: [
     { label: 'Home', route: 'overview', icon: House },
-    { label: 'Integrations', route: 'integrations', icon: Wifi },
+    { label: 'Feeds', route: 'integrations', icon: Wifi },
     { label: 'Alerts', route: 'alerts', icon: Bell },
     { label: 'Demo', route: 'demo', icon: SlidersHorizontal },
   ],
@@ -455,6 +455,7 @@ export function App() {
   const autoClock = ws.clockMode === 'auto' && canRunAutomaticClock(ws)
   const tick = useWorkspace((state) => state.tick)
   const [menuOpen, setMenuOpen] = useState(false)
+  const compact = useMediaQuery(compactNavigation)
   const [helpOpen, setHelpOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
   const recent = useRef<Record<Role, string>>({
@@ -480,6 +481,10 @@ export function App() {
     if (location.pathname.startsWith(`/${role}/`))
       recent.current[role] = location.pathname + location.search
   }, [location.pathname, location.search, role])
+
+  useEffect(() => {
+    if (!compact) setMenuOpen(false)
+  }, [compact])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -682,7 +687,7 @@ export function App() {
           <span>More</span>
         </button>
       </nav>
-      {menuOpen && (
+      {compact && menuOpen && (
         <Dialog title={`${roleLabels[role]} navigation`} onClose={() => setMenuOpen(false)}>
           <nav className="mobile-dialog-nav" aria-label="More navigation">
             <NavItems role={role} onNavigate={() => setMenuOpen(false)} />

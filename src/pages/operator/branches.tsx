@@ -17,6 +17,7 @@ import {
   EmptyState,
   PageHeader,
   Panel,
+  ScrollRegion,
   SectionHeading,
 } from '../../ui'
 import { activeCase, branchHref, useOperator, useFilters, CounterBadge, BranchLink } from './shared'
@@ -46,7 +47,7 @@ export function OperatorBranches() {
             title="Current branch comparison"
             description={`Snapshot at ${fmtTime(ws.now)} Malaysia time`}
           />
-          <div className="table-wrap">
+          <ScrollRegion label="Owned branches">
             <table className="table op-table">
               <thead>
                 <tr>
@@ -88,7 +89,7 @@ export function OperatorBranches() {
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         </Panel>
       ) : (
         <div className="grid-two">
@@ -242,7 +243,7 @@ export function OperatorIntegrations() {
           description="Machine observations are independent of the payment methods listed for a shop."
         />
         {branches.length ? (
-          <div className="table-wrap">
+          <ScrollRegion label="Branch integration health">
             <table className="table op-table">
               <thead>
                 <tr>
@@ -285,7 +286,7 @@ export function OperatorIntegrations() {
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         ) : (
           <EmptyState title="No branch feeds" description="Choose an owner with monitored shops." />
         )}

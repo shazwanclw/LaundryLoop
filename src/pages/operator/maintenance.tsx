@@ -11,6 +11,7 @@ import {
   MachineBadge,
   PageHeader,
   Panel,
+  ScrollRegion,
   SectionHeading,
 } from '../../ui'
 import {
@@ -593,7 +594,7 @@ export function OperatorMaintenance() {
           </Button>
         </div>
         {found.length ? (
-          <div className="table-wrap">
+          <ScrollRegion label="Maintenance cases">
             <table className="table op-table">
               <thead>
                 <tr>
@@ -630,7 +631,7 @@ export function OperatorMaintenance() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         ) : (
           <EmptyState
             title="No matching cases"

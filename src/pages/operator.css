@@ -251,12 +251,13 @@ a.op-list-link:hover strong {
   color: #5b708d;
   pointer-events: none;
 }
-.op-search-input input {
+.op-search-input input[type='search'] {
   padding-inline-start: 37px;
   width: 100%;
 }
 .op-results {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   color: #546881;
@@ -533,6 +534,7 @@ a.op-list-link:hover strong {
   }
 }
 @media (max-width: 440px) {
+  .op-filter-grid > .op-search { grid-column: 1 / -1; }
   .op-metrics {
     gap: 8px;
   }
@@ -578,4 +580,12 @@ a.op-list-link:hover strong {
   .op-form-actions > .button {
     flex-grow: 1;
   }
+}
+
+@media (max-width: 360px) {
+  .op-filter-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 1023px), (pointer: coarse) {
+  .op-day-check { min-height: 44px; }
 }

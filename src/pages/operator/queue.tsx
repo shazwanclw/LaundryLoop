@@ -30,6 +30,7 @@ import {
   Field,
   PageHeader,
   Panel,
+  ScrollRegion,
   SectionHeading,
 } from '../../ui'
 import {
@@ -397,7 +398,7 @@ function QueueDesk({ shop, staffed }: { shop: Shop & { counter: Counter }; staff
               </select>
             </Field>
             {filteredHistory.length ? (
-              <div className="table-wrap">
+              <ScrollRegion label="Queue history">
                 <table className="table op-table">
                   <thead>
                     <tr>
@@ -441,7 +442,7 @@ function QueueDesk({ shop, staffed }: { shop: Shop & { counter: Counter }; staff
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </ScrollRegion>
             ) : (
               <p className="op-panel-empty">No tickets have this outcome.</p>
             )}
@@ -628,7 +629,7 @@ export function OperatorOrders() {
           </Button>
         </div>
         {results.length ? (
-          <div className="table-wrap">
+          <ScrollRegion label="Drop-off orders">
             <table className="table op-table">
               <thead>
                 <tr>
@@ -670,7 +671,7 @@ export function OperatorOrders() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         ) : (
           <EmptyState
             title="No matching orders"
