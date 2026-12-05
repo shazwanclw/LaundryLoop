@@ -1,16 +1,11 @@
-.team-gate {
+.cloud-loading {
   min-height: 100svh;
   padding: clamp(18px, 5vw, 64px) 18px;
   display: grid;
   place-items: center;
   background: radial-gradient(ellipse at 80% 5%, #e1edfc 0, transparent 48%), var(--paper, #f6f8fc);
 }
-.team-gate-panel { width: min(100%, 460px); padding: clamp(22px, 5vw, 36px); }
-.team-gate-panel h1 { margin: 0 0 8px; }
-.team-gate-brand { font-size: 1.35rem; gap: 10px; }
-.team-gate-brand span { color: #215ab6; }
-.team-gate-create { border-top: 1px solid #e3eaf4; padding-top: 18px; display: grid; gap: 12px; justify-items: start; }
-.team-workspace-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; padding: 8px 12px; margin-bottom: 16px; border: 1px solid #dbe6f5; background: #f7faff; border-radius: 12px; }
-.team-status-heading { gap: 8px; flex-wrap: wrap; }
-.team-sync-notice { flex-basis: 100%; display: grid; gap: 10px; }
-.team-join-code input { font-family: 'IBM Plex Mono', monospace; }
+.cloud-loading-panel { width: min(100%, 460px); padding: clamp(22px, 5vw, 36px); }
+.cloud-loading-brand { font-size: 1.35rem; gap: 10px; margin: 0; }
+.cloud-save-status { display: grid; gap: 8px; margin-bottom: 12px; }
+.cloud-save-notice { display: grid; gap: 10px; }

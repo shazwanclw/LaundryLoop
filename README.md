@@ -1,6 +1,6 @@
 # LaundryLoop
 
-LaundryLoop is an interactive CSC3024 Human–Computer Interaction prototype for discovering laundromats and managing laundry services across a fictional 30-shop Bandar Sunway network. Switch between Customer, Operator and Administrator using the **Demo role** control. All roles and all invited teammates use the same Supabase workspace.
+LaundryLoop is an interactive CSC3024 Human–Computer Interaction prototype for discovering laundromats and managing laundry services across a fictional 30-shop Bandar Sunway network. Switch between Customer, Operator and Administrator using the **Demo role** control. All three roles use the same saved demo in your browser profile.
 
 ## Run locally
 
@@ -11,9 +11,9 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed in the terminal. When the team screen appears, one person clicks **Create team workspace**. Select **Share code** after it opens and send the code privately to your group. Teammates open the same website and paste it into **Team join code**. The browser’s Supabase guest session remembers that membership across reloads.
+Configure Supabase as described below, then open the local URL printed in the terminal. LaundryLoop opens the dashboard and sets up a guest session automatically. Each new browser profile starts its own demo.
 
-The default workspace starts on Monday at 11:00 am Malaysia time in presentation mode. In **Administrator → Demo Controls**, choose a walkthrough, advance the clock, or run automatic playback from the current tab. Resetting the demo restores the original fixture for the whole team after confirmation.
+The default demo starts on Monday at 11:00 am Malaysia time in presentation mode. In **Administrator → Demo Controls**, choose a walkthrough, advance the clock, or run automatic playback from the current tab. Resetting the demo restores the original fixture after confirmation.
 
 ## Walk through the five HTAs
 
@@ -38,21 +38,21 @@ npm run build
 npm run preview
 ```
 
-Vitest covers the shared domain rules, team sync and analytics. Playwright exercises the browser flows and role handoffs using a local-only test fixture. The production build is in `dist/`.
+Vitest covers the shared domain rules, cloud sync and analytics. Playwright exercises the browser flows and role handoffs using a local-only test fixture. The production build is in `dist/`.
 
 ## Deploy on Vercel Hobby
 
-Use a personally owned repository and a Hobby account for the non-commercial class prototype. Import the project with the Vite preset and configure the two Supabase environment variables below. The included `vercel.json` sets the `dist` output and the SPA rewrite for direct links. After publishing, open the production link in a fresh browser profile, join the team, and refresh a deep link such as `/customer/laundromats/loop-lagoon`. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite)
+Use a personally owned repository and a Hobby account for the non-commercial class prototype. Import the project with the Vite preset and configure the two Supabase environment variables below. The included `vercel.json` sets the `dist` output and the SPA rewrite for direct links. After publishing, open the production link in a fresh browser profile, check that the dashboard opens and shows **Saved to Supabase**, and refresh a deep link such as `/customer/laundromats/loop-lagoon`. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite)
 
-## Shared Supabase workspace
+## Supabase persistence
 
 1. Create or open the LaundryLoop Supabase project. Apply the migrations in `supabase/migrations` in filename order. The first preserves any personal backups from the earlier demo. The second creates team workspaces and memberships and restricts reads and writes to members of each team.
 2. Enable anonymous sign-ins in the project’s Authentication settings. In the **Connect** dialog, copy the **Project URL** and the **Publishable key** (`sb_publishable_…`). [Supabase anonymous authentication](https://supabase.com/docs/guides/auth/auth-anonymous) · [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)
 3. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Restart Vite or rebuild to pick up the settings.
 
-The team’s records load from Supabase. **Saved to Supabase** means the database accepted the latest edit. Keep the tab open if it says a save needs a retry. If a teammate saves a newer version first, export your pending changes if needed, then load their version and repeat the edit. Supabase stores the guest session in the browser so the site can reopen your team’s workspace. The team records themselves are saved in Supabase.
+The browser retains the Supabase guest session so LaundryLoop can reopen your demo. The demo records are saved in Supabase. **Saved to Supabase** means the database accepted the latest edit. If the app reports a save failure, keep the tab open and click **Retry save**. If another tab saved a newer version, export your pending edits if needed, load the latest save, and repeat the edit.
 
-Someone with the join code can edit the same fictional demo data. Share the code within your team. Browser guest identity and demo role are separate, so all invited members can use any prototype role. A creator’s previous browser workspace, or their existing private cloud backup when the browser copy is unavailable, initializes the new team workspace.
+Browsers that opened a demo before the automatic setup can still reopen their existing records. To move a demo to a different browser, use **Administrator → Demo Controls** to export and import a backup.
 
 The [implementation plan](docs/plans/2026-12-03-laundryloop.md) records how the site maps to the assignment.
 

@@ -434,7 +434,7 @@ export function AdminDemo() {
           <Button variant="secondary" aria-pressed={canSimulate} onClick={() => execute({ type: 'set-clock-mode', mode: 'presentation' }, 'Presentation mode active.')}><Pause size={15} /> Presentation</Button>
           <Button variant="secondary" aria-pressed={!canSimulate} onClick={() => execute({ type: 'set-clock-mode', mode: 'auto' }, 'Automatic mode active.')}><Play size={15} /> Automatic</Button>
         </div>
-        {!localDemo && !canSimulate && <small>{canRunAutomaticClock(ws) ? 'This tab is running the team clock.' : 'Select Automatic to run the team clock from this tab.'}</small>}
+        {!localDemo && !canSimulate && <small>{canRunAutomaticClock(ws) ? 'This tab is running the demo clock.' : 'Select Automatic to run the demo clock from this tab.'}</small>}
       </div>
       <div className="admin-clock-actions">
         <SectionHeading title="Set a walkthrough time" description="Apply a preset or advance the clock to trigger due events." />
@@ -496,7 +496,7 @@ export function AdminDemo() {
         <Button variant="danger" onClick={() => setConfirm('reset')}><RotateCcw size={16} /> Reset demo</Button>
       </div>
     </Panel>
-    {confirm && <Dialog title={confirm === 'reset' ? 'Reset this workspace?' : 'Import this workspace?'} description={confirm === 'reset' ? (localDemo ? 'This restores the original demo records in this browser.' : 'This restores the original demo records for everyone in this team workspace.') : (localDemo ? 'Importing replaces the workspace in this browser with records from your saved file.' : 'Importing replaces the team workspace for everyone with records from your saved file.')} onClose={() => { setConfirm(null); setImportText('') }}>
+    {confirm && <Dialog title={confirm === 'reset' ? 'Reset this workspace?' : 'Import this workspace?'} description={confirm === 'reset' ? 'This replaces your saved demo with the original records.' : 'This replaces your saved demo with the records from your file.'} onClose={() => { setConfirm(null); setImportText('') }}>
       <div className="row wrap admin-form-actions">
         <Button variant="secondary" onClick={() => { setConfirm(null); setImportText('') }}>Cancel</Button>
         {confirm === 'reset' ? <Button variant="danger" onClick={resetDemo}>Reset workspace</Button>

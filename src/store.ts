@@ -232,7 +232,7 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   teamConflict: false,
   dispatch(command) {
     const state = get()
-    if (state.teamConflict) return rejected('Load the latest team version before making another change.')
+    if (state.teamConflict) return rejected('Load the latest save before making another change.')
     const { workspace, result } = applyCommand(state.ws, command, state.ownerId)
     if (result.ok) {
       if (!localDemo && command.type === 'set-clock-mode') {
@@ -264,7 +264,7 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
     set({ toast: undefined })
   },
   reset() {
-    if (get().teamConflict) return rejected('Load the latest team version before resetting it.')
+    if (get().teamConflict) return rejected('Load the latest save before resetting the demo.')
     const next = { ws: createSeed(), ownerId: OWNER_DEFAULT, branchId: '' }
     set({ ...next, storageStatus: persist(next), workspaceRevision: get().workspaceRevision + 1 })
     return accepted()
@@ -274,7 +274,7 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
     return JSON.stringify({ ws, ownerId, branchId }, null, 2)
   },
   importSnapshot(raw) {
-    if (get().teamConflict) return rejected('Load the latest team version before importing a workspace.')
+    if (get().teamConflict) return rejected('Load the latest save before importing a demo.')
     const snapshot = decodeSnapshot(raw)
     if (!snapshot) return rejected('Choose a valid LaundryLoop version 1 workspace backup.')
     if (!localDemo)

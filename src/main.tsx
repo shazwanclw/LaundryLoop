@@ -5,8 +5,14 @@ import '@fontsource-variable/dm-sans/wght.css'
 import '@fontsource-variable/manrope/wght.css'
 import './styles.css'
 import { App } from './App'
-import { TeamWorkspaceGate } from './team/TeamWorkspace'
-import { startTeamWorkspace } from './team/workspace'
+import { CloudPersistenceGate } from './team/CloudPersistence'
+import { startCloudWorkspace } from './team/workspace'
 
-startTeamWorkspace()
-createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><TeamWorkspaceGate><App /></TeamWorkspaceGate></BrowserRouter></StrictMode>)
+startCloudWorkspace()
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <CloudPersistenceGate><App /></CloudPersistenceGate>
+    </BrowserRouter>
+  </StrictMode>,
+)

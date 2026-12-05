@@ -56,7 +56,7 @@ export function createTeamSync<State>(
           if (!result || result.writeId !== attempt.id) {
             show(
               'conflict',
-              'A teammate saved a newer version first. Your unsaved changes are still in this tab.',
+              'Another session saved a newer version first. Your unsaved changes are still in this tab.',
             )
             return
           }
@@ -85,7 +85,7 @@ export function createTeamSync<State>(
       else if (view.phase === 'offline') show('saved')
     } catch {
       if (!saving && !attempt && queued === undefined)
-        show('offline', 'Supabase is unreachable. This tab is showing the last loaded team workspace.')
+        show('offline', 'Supabase is unreachable. This tab is showing the last loaded demo.')
     } finally {
       reading = false
     }
@@ -101,7 +101,7 @@ export function createTeamSync<State>(
     } catch {
       show(
         'conflict',
-        'The latest team version couldn’t be loaded. Your unsaved changes are still in this tab.',
+        'The latest save couldn’t be loaded. Your unsaved changes are still in this tab.',
       )
     } finally {
       reading = false

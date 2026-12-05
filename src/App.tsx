@@ -31,7 +31,7 @@ import type { Category, Role } from './domain/types'
 import { Compare, CustomerOverview, Explore, LiveMachines, ShopDetail } from './pages/Discovery'
 import { canRunAutomaticClock, useWorkspace } from './store'
 import { localDemo } from './team/mode'
-import { TeamWorkspaceStatus } from './team/TeamWorkspace'
+import { CloudSaveStatus } from './team/CloudPersistence'
 import { ActionLink, Badge, Button, Dialog, EmptyState, Field, PageHeader, Panel } from './ui'
 
 function lazyPage<Name extends string>(load: () => Promise<Record<Name, ComponentType>>, name: Name) {
@@ -641,7 +641,7 @@ export function App() {
           </div>
         )}
         <main id="main-content" className="app-main" tabIndex={-1} ref={main}>
-          <TeamWorkspaceStatus />
+          <CloudSaveStatus />
           {storageStatus === 'memory' && (
             <div className="banner warning" role="status">
               Browser storage is unavailable. This session can continue in memory. Export a backup from
@@ -719,7 +719,7 @@ export function App() {
             </p>
             <p>
               Switch roles to see the same workspace as a customer, an operator or an administrator.{' '}
-              {localDemo ? 'This demo saves in the browser.' : 'Your team’s workspace is saved in Supabase.'}
+              {localDemo ? 'This demo saves in the browser.' : 'Your demo is saved in Supabase.'}
             </p>
             <div className="row wrap">
               <Link
