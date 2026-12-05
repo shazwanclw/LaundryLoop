@@ -1,0 +1,232 @@
+import { ArrowLeft, Check, CircleAlert, CircleCheck, Clock3, HelpCircle, Inbox, X } from 'lucide-react'
+import { useEffect, useId, useRef } from 'react'
+import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { machineStateLabels } from './domain/selectors'
+import type { MachineState } from './domain/types'
+
+type Tone = 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'violet'
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
+
+export function Button({
+  variant = 'secondary',
+  className = '',
+  type = 'button',
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+  return <button type={type} className={`button button-${variant} ${className}`} {...props} />
+}
+
+export function ActionLink({
+  to,
+  children,
+  variant = 'secondary',
+  className = '',
+}: {
+  to: string
+  children: ReactNode
+  variant?: Variant
+  className?: string
+}) {
+  return (
+    <Link to={to} className={`button button-${variant} ${className}`}>
+      {children}
+    </Link>
+  )
+}
+
+export function PageHeader({
+  title,
+  description,
+  eyebrow,
+  actions,
+  back,
+}: {
+  title: string
+  description?: string
+  eyebrow?: string
+  actions?: ReactNode
+  back?: { to: string; label: string }
+}) {
+  return (
+    <header className="page-heading">
+      <div>
+        {back && (
+          <Link className="back-link" to={back.to}>
+            <ArrowLeft size={16} aria-hidden="true" />
+            {back.label}
+          </Link>
+        )}
+        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
+      </div>
+      {actions && <div className="row wrap page-actions">{actions}</div>}
+    </header>
+  )
+}
+
+export function Panel({
+  children,
+  className = '',
+  id,
+}: {
+  children: ReactNode
+  className?: string
+  id?: string
+}) {
+  return (
+    <section className={`panel ${className}`} id={id}>
+      {children}
+    </section>
+  )
+}
+
+export function SectionHeading({
+  title,
+  description,
+  action,
+}: {
+  title: string
+  description?: string
+  action?: ReactNode
+}) {
+  return (
+    <header className="section-heading">
+      <div>
+        <h2>{title}</h2>
+        {description && <p>{description}</p>}
+      </div>
+      {action && <div className="section-action">{action}</div>}
+    </header>
+  )
+}
+
+export function Badge({
+  children,
+  tone = 'neutral',
+  className = '',
+}: {
+  children: ReactNode
+  tone?: Tone
+  className?: string
+}) {
+  return <span className={`badge badge-${tone} ${className}`}>{children}</span>
+}
+
+const machineBadges = {
+  available: { tone: 'green', icon: CircleCheck },
+  'in-use': { tone: 'blue', icon: Clock3 },
+  'cycle-finished': { tone: 'amber', icon: Check },
+  'out-of-service': { tone: 'red', icon: CircleAlert },
+  unknown: { tone: 'neutral', icon: HelpCircle },
+} as const
+
+export function MachineBadge({ state }: { state: MachineState }) {
+  const { tone, icon: Icon } = machineBadges[state]
+  return (
+    <Badge tone={tone}>
+      <Icon size={14} aria-hidden="true" />
+      {machineStateLabels[state]}
+    </Badge>
+  )
+}
+
+export function EmptyState({
+  title,
+  description,
+  action,
+  icon,
+}: {
+  title: string
+  description?: string
+  action?: ReactNode
+  icon?: ReactNode
+}) {
+  return (
+    <div className="empty-state">
+      <span className="empty-icon" aria-hidden="true">
+        {icon ?? <Inbox size={26} />}
+      </span>
+      <h2>{title}</h2>
+      {description && <p>{description}</p>}
+      {action && <div className="empty-action">{action}</div>}
+    </div>
+  )
+}
+
+export function Field({
+  label,
+  children,
+  hint,
+  className = '',
+}: {
+  label: string
+  children: ReactNode
+  hint?: string
+  className?: string
+}) {
+  return (
+    <label className={`field ${className}`}>
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  )
+}
+
+export function Dialog({
+  title,
+  description,
+  children,
+  onClose,
+}: {
+  title: string
+  description?: string
+  children: ReactNode
+  onClose: () => void
+}) {
+  const element = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  const descriptionId = useId()
+  useEffect(() => {
+    const dialog = element.current
+    const oldFocus = document.activeElement
+    if (dialog && !dialog.open) dialog.showModal()
+    return () => {
+      dialog?.close()
+      if (oldFocus instanceof HTMLElement && oldFocus.isConnected) oldFocus.focus()
+    }
+  }, [])
+
+  return (
+    <dialog
+      className="dialog"
+      ref={element}
+      aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className="dialog-content">
+        <div className="dialog-header">
+          <h2 id={titleId}>{title}</h2>
+          <Button variant="ghost" className="icon-button" aria-label="Close dialog" onClick={onClose}>
+            <X size={21} />
+          </Button>
+        </div>
+        {description && (
+          <p id={descriptionId} className="dialog-description">
+            {description}
+          </p>
+        )}
+        {children}
+      </div>
+    </dialog>
+  )
+}

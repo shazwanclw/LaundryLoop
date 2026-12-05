@@ -1,0 +1,235 @@
+import { createCase, isClosedCase } from './maintenance'
+import { accepted, nextId, notify, rejected } from './mutations'
+import { DEMO_AFTER, DEMO_START, MINUTE } from './seed'
+import { currentCycle, machineState } from './selectors'
+import type { Command, Cycle, Machine, Result, Workspace } from './types'
+
+function recordMachine(
+  ws: Workspace,
+  machine: Machine,
+  state: Machine['state'],
+  label: string,
+  at: number,
+) {
+  machine.state = state
+  machine.updatedAt = at
+  ws.events.push({
+    id: `${machine.id}:${state}:${at}:${ws.events.length}`,
+    machineId: machine.id,
+    at,
+    state,
+    label,
+  })
+  if (ws.events.length > 180) ws.events.splice(0, ws.events.length - 180)
+}
+
+function startCycle(ws: Workspace, machine: Machine, minutes: number) {
+  const id = nextId('C', ws.cycles)
+  ws.cycles[id] = {
+    id,
+    machineId: machine.id,
+    startedAt: ws.now,
+    endsAt: ws.now + minutes * MINUTE,
+    code: `LOOP-${id.slice(2).padStart(4, '0')}`,
+  }
+  machine.cycleId = id
+  recordMachine(ws, machine, 'running', 'Cycle started · simulated feed', ws.now)
+  return id
+}
+
+function finishCycle(ws: Workspace, machine: Machine, cycle: Cycle, at: number) {
+  cycle.finishedAt = at
+  recordMachine(ws, machine, 'completed', 'Cycle finished · awaiting readiness', at)
+  for (const item of Object.values(ws.tracking)) {
+    if (
+      item.kind !== 'verified' ||
+      item.cycleId !== cycle.id ||
+      item.stoppedAt !== undefined ||
+      item.completedAt !== undefined
+    )
+      continue
+    item.completedAt = at
+    if (item.alerts)
+      notify(ws, {
+        id: `cycle:${item.id}:complete`,
+        role: 'customer',
+        category: 'cycle',
+        title: `${machine.label} · Cycle complete`,
+        body: `Collect your laundry at ${ws.shops[machine.shopId].name}.`,
+        shopId: machine.shopId,
+        createdAt: at,
+        href: `/customer/my-laundry?session=${item.id}`,
+      })
+  }
+}
+
+function confirmReady(ws: Workspace, machine: Machine) {
+  recordMachine(ws, machine, 'ready', 'Machine readiness confirmed · simulated feed', ws.now)
+  if (machineState(ws, machine) === 'available' && ws.follows.includes(machine.id)) {
+    notify(ws, {
+      id: `available:${machine.id}:${ws.now}`,
+      role: 'customer',
+      category: 'availability',
+      shopId: machine.shopId,
+      title: `${machine.label} is available`,
+      body: `${ws.shops[machine.shopId].name} · ${machine.capacityKg} kg`,
+      href: `/customer/laundromats/${machine.shopId}/machines/${machine.id}`,
+    })
+  }
+}
+
+export function simulateMachine(
+  ws: Workspace,
+  command: Extract<Command, { type: 'simulate-machine' }>,
+): Result {
+  const machine = ws.machines[command.machineId]
+  const feed = machine && ws.integrations[machine.shopId]
+  if (!feed?.connected) return rejected('Restore the machine feed to simulate an event.')
+  feed.lastSeen = ws.now
+  switch (command.action) {
+    case 'start': {
+      const minutes = command.durationMinutes ?? 30
+      if (machineState(ws, machine) !== 'available')
+        return rejected('Choose a machine confirmed available before starting a cycle.')
+      if (!Number.isFinite(minutes) || minutes < 1 || minutes > 180)
+        return rejected('Enter a cycle duration between 1 and 180 minutes.')
+      return accepted(startCycle(ws, machine, minutes))
+    }
+    case 'finish': {
+      const cycle = currentCycle(ws, machine)
+      if (machine.state !== 'running' || !cycle || cycle.finishedAt !== undefined)
+        return rejected('This machine has no running cycle to finish.')
+      finishCycle(ws, machine, cycle, ws.now)
+      return accepted(cycle.id)
+    }
+    case 'ready':
+      if (machine.state === 'running')
+        return rejected('Finish the current cycle before confirming readiness.')
+      if (machine.state === 'ready') return rejected('The feed already reports this machine as ready.')
+      confirmReady(ws, machine)
+      return accepted(machine.id)
+    case 'fault': {
+      if (machine.state === 'fault')
+        return rejected('This machine already has an active verified fault.')
+      recordMachine(ws, machine, 'fault', 'Verified controller fault', ws.now)
+      const existing = Object.values(ws.cases).find(
+        (item) => item.machineId === machine.id && item.source === 'Telemetry' && !isClosedCase(item),
+      )
+      return accepted(
+        existing?.id ??
+          createCase(ws, machine, {
+            category: 'Controller fault',
+            description: 'The simulated integration reported a verified equipment fault.',
+            source: 'Telemetry',
+            priority: 'high',
+          }).id,
+      )
+    }
+  }
+}
+
+export function moveClock(ws: Workspace, at: number) {
+  const before = ws.now
+  ws.now = Math.max(before, at)
+  const due = Object.values(ws.machines)
+    .flatMap((machine) => {
+      const cycle = currentCycle(ws, machine)
+      return machine.state === 'running' &&
+        cycle &&
+        cycle.finishedAt === undefined &&
+        cycle.endsAt <= ws.now &&
+        ws.integrations[machine.shopId].connected
+        ? [{ machine, cycle }]
+        : []
+    })
+    .sort((a, b) => a.cycle.endsAt - b.cycle.endsAt)
+  for (const { machine, cycle } of due) finishCycle(ws, machine, cycle, Math.max(before, cycle.endsAt))
+
+  for (const item of Object.values(ws.tracking)) {
+    if (
+      item.kind !== 'reminder' ||
+      item.completedAt !== undefined ||
+      item.stoppedAt !== undefined ||
+      item.endsAt > ws.now
+    )
+      continue
+    item.completedAt = item.endsAt
+    if (item.alerts)
+      notify(ws, {
+        id: `reminder:${item.id}:due`,
+        role: 'customer',
+        category: 'cycle',
+        title: 'Estimated laundry reminder',
+        body: 'Your timer ended. Check the machine at the shop.',
+        createdAt: item.endsAt,
+        href: `/customer/my-laundry?session=${item.id}`,
+      })
+  }
+
+  for (const feed of Object.values(ws.integrations)) if (feed.connected) feed.lastSeen = ws.now
+  const window = 12 * MINUTE
+  if (ws.clockMode === 'auto' && Math.floor(before / window) !== Math.floor(ws.now / window)) {
+    const machine = ws.machines['loop-lagoon-w06']
+    if (
+      machine?.state === 'completed' &&
+      machine.supportsReadiness &&
+      ws.integrations[machine.shopId].connected
+    )
+      confirmReady(ws, machine)
+    else if (machine && machineState(ws, machine) === 'available') startCycle(ws, machine, 22)
+  }
+}
+
+export function setDemoTime(ws: Workspace, preset: 'office' | 'after') {
+  const day = 1440 * MINUTE
+  let next =
+    (preset === 'office' ? DEMO_START : DEMO_AFTER) +
+    Math.max(0, Math.floor((ws.now - DEMO_START) / day)) * day
+  if (next < ws.now) next += day
+  if (preset === 'office') {
+    const weekday = new Date(next + 480 * MINUTE).getUTCDay()
+    if (weekday === 6) next += 2 * day
+    if (weekday === 0) next += day
+  }
+  moveClock(ws, next)
+}
+
+export function setIntegration(ws: Workspace, shopId: string, connected: boolean) {
+  const feed = ws.integrations[shopId]
+  if (!feed) return rejected('Choose a registered integration.')
+  if (feed.connected === connected) return accepted(shopId)
+  feed.connected = connected
+  if (connected) {
+    for (const incident of Object.values(ws.incidents)) {
+      if (incident.shopId === shopId && incident.resolvedAt === undefined) incident.resolvedAt = ws.now
+    }
+    const nextState = ws.clockMode
+    ws.clockMode = 'presentation'
+    moveClock(ws, ws.now)
+    ws.clockMode = nextState
+  } else {
+    const id = nextId('I', ws.incidents)
+    ws.incidents[id] = { id, shopId, startedAt: ws.now }
+    const name = ws.shops[shopId].name
+    const branch = encodeURIComponent(shopId)
+    notify(ws, {
+      id: `${id}:admin`,
+      role: 'admin',
+      category: 'integration',
+      shopId,
+      title: `${name} · Feed offline`,
+      body: 'Check the simulated source and restore the connection.',
+      href: `/admin/integrations?shop=${branch}`,
+    })
+    notify(ws, {
+      id: `${id}:operator`,
+      role: 'operator',
+      category: 'integration',
+      shopId,
+      title: `${name} · Feed offline`,
+      body: 'Affected machines show Status unknown until the feed is restored.',
+      href: `/operator/integrations?branch=${branch}&feed=${branch}`,
+    })
+  }
+  return accepted(shopId)
+}

@@ -1,0 +1,750 @@
+import {
+  Bell,
+  Building2,
+  ChartNoAxesCombined,
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  CircleHelp,
+  Clock3,
+  Compass,
+  House,
+  ListOrdered,
+  MapPin,
+  Menu,
+  PackageCheck,
+  Settings,
+  SlidersHorizontal,
+  Store,
+  UsersRound,
+  WashingMachine,
+  Wifi,
+  Wrench,
+  X,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import type { ComponentType } from 'react'
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { ageLabel, fmtTime, ownedShops, scopedNotifications } from './domain/selectors'
+import type { Category, Role } from './domain/types'
+import { Compare, CustomerOverview, Explore, LiveMachines, ShopDetail } from './pages/Discovery'
+import { canRunAutomaticClock, useWorkspace } from './store'
+import { localDemo } from './team/mode'
+import { TeamWorkspaceStatus } from './team/TeamWorkspace'
+import { ActionLink, Badge, Button, Dialog, EmptyState, Field, PageHeader, Panel } from './ui'
+
+function lazyPage<Name extends string>(load: () => Promise<Record<Name, ComponentType>>, name: Name) {
+  return lazy(async () => ({ default: (await load())[name] }))
+}
+
+const admin = () => import('./pages/Admin')
+const activity = () => import('./pages/CustomerActivity')
+const operator = () => import('./pages/Operator')
+const analytics = () => import('./pages/Analytics')
+const AdminAlerts = lazyPage(admin, 'AdminAlerts')
+const AdminDemo = lazyPage(admin, 'AdminDemo')
+const AdminDirectory = lazyPage(admin, 'AdminDirectory')
+const AdminIntegrations = lazyPage(admin, 'AdminIntegrations')
+const AdminOverview = lazyPage(admin, 'AdminOverview')
+const AdminUsers = lazyPage(admin, 'AdminUsers')
+const CustomerMachine = lazyPage(activity, 'CustomerMachine')
+const DropOffDetail = lazyPage(activity, 'DropOffDetail')
+const DropOffServices = lazyPage(activity, 'DropOffServices')
+const MyLaundry = lazyPage(activity, 'MyLaundry')
+const MyQueue = lazyPage(activity, 'MyQueue')
+const NewReport = lazyPage(activity, 'NewReport')
+const Reports = lazyPage(activity, 'Reports')
+const OperatorBranches = lazyPage(operator, 'OperatorBranches')
+const OperatorHours = lazyPage(operator, 'OperatorHours')
+const OperatorIntegrations = lazyPage(operator, 'OperatorIntegrations')
+const OperatorMachines = lazyPage(operator, 'OperatorMachines')
+const OperatorMaintenance = lazyPage(operator, 'OperatorMaintenance')
+const OperatorOrders = lazyPage(operator, 'OperatorOrders')
+const OperatorOverview = lazyPage(operator, 'OperatorOverview')
+const OperatorQueues = lazyPage(operator, 'OperatorQueues')
+const OperatorSettings = lazyPage(operator, 'OperatorSettings')
+const CustomerUsage = lazyPage(analytics, 'CustomerUsage')
+const OperatorAnalytics = lazyPage(analytics, 'OperatorAnalytics')
+
+interface NavItem {
+  label: string
+  route: string
+  icon: LucideIcon
+}
+const menus: Record<Role, { label: string; items: NavItem[] }[]> = {
+  customer: [
+    {
+      label: 'Discover',
+      items: [
+        { label: 'Overview', route: 'overview', icon: House },
+        { label: 'Explore', route: 'explore', icon: Compass },
+        { label: 'Live Machines', route: 'machines', icon: WashingMachine },
+        { label: 'Busy Hours', route: 'usage', icon: ChartNoAxesCombined },
+      ],
+    },
+    {
+      label: 'Your laundry',
+      items: [
+        { label: 'My Laundry', route: 'my-laundry', icon: PackageCheck },
+        { label: 'Drop-Off Services', route: 'drop-off', icon: Store },
+        { label: 'My Queue', route: 'my-queue', icon: ListOrdered },
+        { label: 'My Reports', route: 'reports', icon: CircleAlert },
+      ],
+    },
+  ],
+  operator: [
+    {
+      label: 'Operations',
+      items: [
+        { label: 'Overview', route: 'overview', icon: House },
+        { label: 'Machines', route: 'machines', icon: WashingMachine },
+        { label: 'Maintenance', route: 'maintenance', icon: Wrench },
+        { label: 'Queue Management', route: 'queues', icon: ListOrdered },
+        { label: 'Usage Analytics', route: 'analytics', icon: ChartNoAxesCombined },
+      ],
+    },
+    {
+      label: 'Your business',
+      items: [
+        { label: 'Branches', route: 'branches', icon: Building2 },
+        { label: 'Drop-Off Orders', route: 'drop-off-orders', icon: PackageCheck },
+        { label: 'Integrations', route: 'integrations', icon: Wifi },
+      ],
+    },
+  ],
+  admin: [
+    {
+      label: 'Network',
+      items: [
+        { label: 'Overview', route: 'overview', icon: House },
+        { label: 'Integrations', route: 'integrations', icon: Wifi },
+        { label: 'Laundromats', route: 'laundromats', icon: Store },
+        { label: 'Technical Alerts', route: 'alerts', icon: CircleAlert },
+        { label: 'Owners', route: 'users', icon: UsersRound },
+      ],
+    },
+    {
+      label: 'Presentation',
+      items: [{ label: 'Demo Controls', route: 'demo', icon: SlidersHorizontal }],
+    },
+  ],
+}
+const roleLabels: Record<Role, string> = {
+  customer: 'Customer',
+  operator: 'Operator',
+  admin: 'Administrator',
+}
+const categoryLabels: Record<Category, string> = {
+  cycle: 'Cycle',
+  availability: 'Availability',
+  queue: 'Queue',
+  maintenance: 'Maintenance',
+  integration: 'Integration',
+}
+
+function NavItems({ role, onNavigate }: { role: Role; onNavigate?: () => void }) {
+  const location = useLocation()
+  const carriesDiscoveryFilters = /^\/customer\/(explore|machines)$/.test(location.pathname)
+  return (
+    <>
+      {menus[role].map((section) => (
+        <div className="nav-section" key={section.label}>
+          <p className="nav-section-title">{section.label}</p>
+          {section.items.map(({ icon: Icon, label, route }) => {
+            const filters =
+              carriesDiscoveryFilters && ['explore', 'machines'].includes(route) ? location.search : ''
+            return (
+              <NavLink
+                key={route}
+                to={`/${role}/${route}${filters}`}
+                className="sidebar-link"
+                onClick={onNavigate}
+              >
+                <Icon size={19} strokeWidth={1.85} aria-hidden="true" />
+                {label}
+              </NavLink>
+            )
+          })}
+        </div>
+      ))}
+    </>
+  )
+}
+
+function Notifications({ role }: { role: Role }) {
+  const ws = useWorkspace((state) => state.ws)
+  const ownerId = useWorkspace((state) => state.ownerId)
+  const dispatch = useWorkspace((state) => state.dispatch)
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const [category, setCategory] = useState('all')
+  const all = scopedNotifications(ws, role, ownerId)
+  const unread = all.filter((item) => !item.read).length
+  const items = all.filter(
+    (item) => (!unreadOnly || !item.read) && (category === 'all' || item.category === category),
+  )
+  return (
+    <div className="stack">
+      <PageHeader
+        title="Notifications"
+        description="Updates from the LaundryLoop workspace."
+        actions={
+          <Button onClick={() => dispatch({ type: 'read-all', role })} disabled={!unread}>
+            Mark all as read
+          </Button>
+        }
+      />
+      <Panel>
+        <div className="split filter-toolbar">
+          <div className="segmented" aria-label="Read status">
+            <Button
+              variant={unreadOnly ? 'ghost' : 'secondary'}
+              aria-pressed={!unreadOnly}
+              onClick={() => setUnreadOnly(false)}
+            >
+              All
+            </Button>
+            <Button
+              variant={unreadOnly ? 'secondary' : 'ghost'}
+              aria-pressed={unreadOnly}
+              onClick={() => setUnreadOnly(true)}
+            >
+              Unread · {unread}
+            </Button>
+          </div>
+          <select
+            aria-label="Notification category"
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
+          >
+            <option value="all">All categories</option>
+            {Object.entries(categoryLabels).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {items.length ? (
+          <ul className="notification-list">
+            {items.map((item) => (
+              <li key={item.id}>
+                <Link
+                  to={item.href}
+                  onClick={() => dispatch({ type: 'read-notification', role, id: item.id })}
+                  className={item.read ? '' : 'unread'}
+                >
+                  <span className="notification-icon">
+                    <Bell size={19} aria-hidden="true" />
+                  </span>
+                  <span className="notification-content">
+                    <strong>{item.title}</strong>
+                    <span>{item.body}</span>
+                  </span>
+                  <span className="notification-meta">
+                    <Badge tone={item.read ? 'neutral' : 'blue'}>
+                      {item.read ? categoryLabels[item.category] : 'Unread'}
+                    </Badge>
+                    <small>{ageLabel(ws.now, item.createdAt)}</small>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState
+            title={all.length ? 'No matching notifications' : 'You’re all caught up'}
+            description="Cycle, queue and report updates will appear here when they arrive."
+            icon={<Bell size={25} />}
+          />
+        )}
+      </Panel>
+    </div>
+  )
+}
+
+function CustomerSettings() {
+  const ws = useWorkspace((state) => state.ws)
+  const dispatch = useWorkspace((state) => state.dispatch)
+  const flash = useWorkspace((state) => state.flash)
+  const [preferences, setPreferences] = useState(ws.preferences)
+  const [error, setError] = useState('')
+  const areas = [...new Set(Object.values(ws.shops).map((shop) => shop.area))].sort()
+  return (
+    <div className="stack">
+      <PageHeader title="Settings" description="Personalise your search and in-app alerts." />
+      <Panel className="form-panel">
+        <form
+          className="stack"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const result = dispatch({ type: 'save-preferences', preferences })
+            setError(result.ok ? '' : result.error)
+            if (result.ok) flash('Preferences saved.')
+          }}
+        >
+          <h2>Demo profile</h2>
+          <Field label="Display name" hint="Use a fictional name for this prototype.">
+            <input
+              required
+              maxLength={35}
+              value={preferences.displayName}
+              onChange={(event) => setPreferences({ ...preferences, displayName: event.target.value })}
+            />
+          </Field>
+          <div className="form-grid">
+            <Field label="Default area">
+              <select
+                value={preferences.defaultArea}
+                onChange={(event) => setPreferences({ ...preferences, defaultArea: event.target.value })}
+              >
+                <option value="">All of Bandar Sunway</option>
+                {areas.map((area) => (
+                  <option key={area}>{area}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Preferred machine">
+              <select
+                value={preferences.preferredType}
+                onChange={(event) =>
+                  setPreferences({
+                    ...preferences,
+                    preferredType: event.target.value as typeof preferences.preferredType,
+                  })
+                }
+              >
+                <option value="any">Any machine</option>
+                <option value="washer">Washer</option>
+                <option value="dryer">Dryer</option>
+              </select>
+            </Field>
+          </div>
+          <h2>In-app alerts</h2>
+          {(['cycle', 'availability', 'queue', 'maintenance'] as const).map((category) => (
+            <label className="check-row" key={category}>
+              <input
+                type="checkbox"
+                checked={preferences.alerts[category]}
+                onChange={(event) =>
+                  setPreferences({
+                    ...preferences,
+                    alerts: { ...preferences.alerts, [category]: event.target.checked },
+                  })
+                }
+              />
+              {categoryLabels[category]} updates
+            </label>
+          ))}
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div>
+            <Button type="submit" variant="primary">
+              Save preferences
+            </Button>
+          </div>
+        </form>
+      </Panel>
+    </div>
+  )
+}
+
+function AppRoutes({ role }: { role: Role }) {
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate replace to="/customer/overview" />} />
+      <Route path="/customer" element={<Navigate replace to="/customer/overview" />} />
+      <Route path="/customer/overview" element={<CustomerOverview />} />
+      <Route path="/customer/explore" element={<Explore />} />
+      <Route path="/customer/favourites" element={<Navigate replace to="/customer/explore?saved=1" />} />
+      <Route path="/customer/compare" element={<Compare />} />
+      <Route path="/customer/machines" element={<LiveMachines />} />
+      <Route path="/customer/laundromats/:shopId" element={<ShopDetail />} />
+      <Route path="/customer/laundromats/:shopId/machines/:machineId" element={<CustomerMachine />} />
+      <Route path="/customer/my-laundry" element={<MyLaundry />} />
+      <Route path="/customer/drop-off" element={<DropOffServices />} />
+      <Route path="/customer/drop-off/:shopId" element={<DropOffDetail />} />
+      <Route path="/customer/my-queue" element={<MyQueue />} />
+      <Route path="/customer/usage" element={<CustomerUsage />} />
+      <Route path="/customer/reports/new" element={<NewReport />} />
+      <Route path="/customer/reports/:id?" element={<Reports />} />
+      <Route path="/customer/settings" element={<CustomerSettings />} />
+      <Route path="/operator" element={<Navigate replace to="/operator/overview" />} />
+      <Route path="/operator/overview" element={<OperatorOverview />} />
+      <Route path="/operator/machines/:machineId?" element={<OperatorMachines />} />
+      <Route path="/operator/maintenance/:caseId?" element={<OperatorMaintenance />} />
+      <Route path="/operator/queues" element={<OperatorQueues />} />
+      <Route path="/operator/drop-off-orders" element={<OperatorOrders />} />
+      <Route path="/operator/analytics" element={<OperatorAnalytics />} />
+      <Route path="/operator/branches" element={<OperatorBranches />} />
+      <Route path="/operator/office-hours" element={<OperatorHours />} />
+      <Route path="/operator/integrations" element={<OperatorIntegrations />} />
+      <Route path="/operator/settings" element={<OperatorSettings />} />
+      <Route path="/admin" element={<Navigate replace to="/admin/overview" />} />
+      <Route path="/admin/overview" element={<AdminOverview />} />
+      <Route path="/admin/integrations" element={<AdminIntegrations />} />
+      <Route path="/admin/demo" element={<AdminDemo />} />
+      <Route path="/admin/laundromats" element={<AdminDirectory />} />
+      <Route path="/admin/laundromats/new" element={<AdminDirectory />} />
+      <Route path="/admin/alerts" element={<AdminAlerts />} />
+      <Route path="/admin/users" element={<AdminUsers />} />
+      {(['customer', 'operator', 'admin'] as const).map((item) => (
+        <Route
+          key={item}
+          path={`/${item}/notifications`}
+          element={<Notifications key={item} role={item} />}
+        />
+      ))}
+      <Route
+        path="*"
+        element={
+          <Panel>
+            <EmptyState
+              title="Page unavailable"
+              description="Return to your dashboard to continue."
+              action={
+                <ActionLink to={`/${role}/overview`} variant="primary">
+                  Back to overview
+                </ActionLink>
+              }
+            />
+          </Panel>
+        }
+      />
+    </Routes>
+  )
+}
+
+const mobileRoutes: Record<Role, { label: string; route: string; icon: LucideIcon }[]> = {
+  customer: [
+    { label: 'Home', route: 'overview', icon: House },
+    { label: 'Explore', route: 'explore', icon: Compass },
+    { label: 'My Laundry', route: 'my-laundry', icon: WashingMachine },
+    { label: 'My Queue', route: 'my-queue', icon: ListOrdered },
+  ],
+  operator: [
+    { label: 'Home', route: 'overview', icon: House },
+    { label: 'Machines', route: 'machines', icon: WashingMachine },
+    { label: 'Maintenance', route: 'maintenance', icon: Wrench },
+    { label: 'Queues', route: 'queues', icon: ListOrdered },
+  ],
+  admin: [
+    { label: 'Home', route: 'overview', icon: House },
+    { label: 'Integrations', route: 'integrations', icon: Wifi },
+    { label: 'Alerts', route: 'alerts', icon: Bell },
+    { label: 'Demo', route: 'demo', icon: SlidersHorizontal },
+  ],
+}
+
+export function App() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const segment = location.pathname.split('/')[1]
+  const role: Role = segment === 'admin' || segment === 'operator' ? segment : 'customer'
+  const ws = useWorkspace((state) => state.ws)
+  const ownerId = useWorkspace((state) => state.ownerId)
+  const branchId = useWorkspace((state) => state.branchId)
+  const setOwner = useWorkspace((state) => state.setOwner)
+  const setBranch = useWorkspace((state) => state.setBranch)
+  const toast = useWorkspace((state) => state.toast)
+  const dismissToast = useWorkspace((state) => state.dismissToast)
+  const storageStatus = useWorkspace((state) => state.storageStatus)
+  const autoClock = ws.clockMode === 'auto' && canRunAutomaticClock(ws)
+  const tick = useWorkspace((state) => state.tick)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const main = useRef<HTMLElement>(null)
+  const recent = useRef<Record<Role, string>>({
+    customer: '/customer/overview',
+    operator: '/operator/overview',
+    admin: '/admin/overview',
+  })
+  const unread = scopedNotifications(ws, role, ownerId).filter((item) => !item.read).length
+  const linkedBranch = new URLSearchParams(location.search).get('branch') ?? ''
+  const displayedBranch = ws.shops[linkedBranch]?.ownerId === ownerId ? linkedBranch : branchId
+  const section = menus[role]
+    .flatMap((group) => group.items)
+    .find((item) => location.pathname.startsWith(`/${role}/${item.route}`))
+  const pageLabel =
+    section?.label ??
+    (location.pathname.endsWith('/notifications')
+      ? 'Notifications'
+      : location.pathname.endsWith('/settings')
+        ? 'Settings'
+        : 'Workspace')
+
+  useEffect(() => {
+    if (location.pathname.startsWith(`/${role}/`))
+      recent.current[role] = location.pathname + location.search
+  }, [location.pathname, location.search, role])
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    document.title = `${pageLabel} · LaundryLoop`
+    main.current?.focus({ preventScroll: true })
+  }, [location.pathname, pageLabel])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(dismissToast, 4400)
+    return () => window.clearTimeout(timer)
+  }, [toast, dismissToast])
+
+  useEffect(() => {
+    if (!autoClock) return
+    let lastTick = Date.now()
+    const interval = window.setInterval(() => {
+      const now = Date.now()
+      tick(now - lastTick)
+      lastTick = now
+    }, 5000)
+    return () => window.clearInterval(interval)
+  }, [autoClock, tick])
+
+  return (
+    <div className={`app-shell role-${role}`}>
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
+      <aside className="sidebar">
+        <Link className="wordmark" to={`/${role}/overview`}>
+          <img width="40" height="40" src="/laundryloop.svg" alt="" />
+          <span>
+            Laundry<span>Loop</span>
+            <small>Bandar Sunway</small>
+          </span>
+        </Link>
+        <nav className="sidebar-nav" aria-label={`${roleLabels[role]} navigation`}>
+          <NavItems role={role} />
+        </nav>
+        <div className="sidebar-bottom">
+          {role !== 'admin' && (
+            <NavLink to={`/${role}/settings`} className="sidebar-link">
+              <Settings size={19} aria-hidden="true" />
+              Settings
+            </NavLink>
+          )}
+          <button type="button" className="sidebar-link" onClick={() => setHelpOpen(true)}>
+            <CircleHelp size={19} aria-hidden="true" />
+            Help &amp; about
+          </button>
+        </div>
+      </aside>
+      <div className="workspace-shell">
+        <header className="topbar">
+          <div className="topbar-path">
+            <House size={17} aria-hidden="true" />
+            <span className="topbar-path-divider">/</span>
+            <span>{pageLabel}</span>
+          </div>
+          <Link className="mobile-wordmark" to={`/${role}/overview`}>
+            <img width="32" height="32" src="/laundryloop.svg" alt="" />
+            <span>
+              Laundry<span>Loop</span>
+              <small>Demo data</small>
+            </span>
+          </Link>
+          <div className="topbar-actions">
+            <span className="demo-data">
+              <span aria-hidden="true" />
+              Demo data
+            </span>
+            <span className="toolbar-time">
+              <Clock3 size={15} aria-hidden="true" />
+              {fmtTime(ws.now)} MYT
+            </span>
+            <label className="role-control">
+              <span>Demo role</span>
+              <span className="select-icon">
+                <select
+                  aria-label="Demo role"
+                  value={role}
+                  onChange={(event) => {
+                    setMenuOpen(false)
+                    navigate(recent.current[event.target.value as Role])
+                  }}
+                >
+                  {Object.entries(roleLabels).map(([id, label]) => (
+                    <option value={id} key={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={14} aria-hidden="true" />
+              </span>
+            </label>
+            <Link
+              to={`/${role}/notifications`}
+              className={`bell-link ${location.pathname.endsWith('/notifications') ? 'bell-active' : ''}`}
+              aria-label="Notifications"
+              title={unread ? `${unread} unread notifications` : 'Notifications'}
+            >
+              <Bell size={21} aria-hidden="true" />
+              {unread > 0 && (
+                <span className="bell-count" aria-hidden="true">
+                  {unread > 9 ? '9+' : unread}
+                </span>
+              )}
+            </Link>
+          </div>
+        </header>
+        {role === 'operator' && (
+          <div className="scope-strip">
+            <label>
+              <Building2 size={17} aria-hidden="true" />
+              <span>Demo owner</span>
+              <select
+                aria-label="Demo owner"
+                value={ownerId}
+                onChange={(event) => {
+                  setOwner(event.target.value)
+                  if (/\/(machines|maintenance)\//.test(location.pathname))
+                    navigate('/operator/overview')
+                  else if (location.search) navigate(location.pathname, { replace: true })
+                }}
+              >
+                {Object.values(ws.owners).map((owner) => (
+                  <option key={owner.id} value={owner.id}>
+                    {owner.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <MapPin size={17} aria-hidden="true" />
+              <span>Branch</span>
+              <select
+                aria-label="Branch"
+                value={displayedBranch}
+                onChange={(event) => {
+                  setBranch(event.target.value)
+                  const search = new URLSearchParams(location.search)
+                  for (const key of ['branch', 'feed', 'order']) search.delete(key)
+                  if (search.toString() !== location.search.slice(1))
+                    navigate(
+                      { pathname: location.pathname, search: search.toString() },
+                      { replace: true },
+                    )
+                }}
+              >
+                <option value="">All owned branches</option>
+                {ownedShops(ws, ownerId).map((shop) => (
+                  <option key={shop.id} value={shop.id}>
+                    {shop.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+        <main id="main-content" className="app-main" tabIndex={-1} ref={main}>
+          <TeamWorkspaceStatus />
+          {storageStatus === 'memory' && (
+            <div className="banner warning" role="status">
+              Browser storage is unavailable. This session can continue in memory. Export a backup from
+              Demo Controls to retain it.
+            </div>
+          )}
+          <Suspense
+            fallback={
+              <Panel>
+                <p role="status" className="muted">
+                  Loading workspace…
+                </p>
+              </Panel>
+            }
+          >
+            <AppRoutes role={role} />
+          </Suspense>
+        </main>
+        <footer className="workspace-footer">
+          <span>LaundryLoop</span>
+          <span>CSC3024 Human–Computer Interaction · Group 2</span>
+        </footer>
+      </div>
+      <nav className="mobile-nav" aria-label="Mobile navigation">
+        {mobileRoutes[role].map(({ label, route, icon: Icon }) => (
+          <NavLink key={route} to={`/${role}/${route}`}>
+            <Icon size={21} strokeWidth={1.85} aria-hidden="true" />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+        <button
+          type="button"
+          aria-label="More navigation"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen(true)}
+        >
+          <Menu size={21} aria-hidden="true" />
+          <span>More</span>
+        </button>
+      </nav>
+      {menuOpen && (
+        <Dialog title={`${roleLabels[role]} navigation`} onClose={() => setMenuOpen(false)}>
+          <nav className="mobile-dialog-nav" aria-label="More navigation">
+            <NavItems role={role} onNavigate={() => setMenuOpen(false)} />
+            {role !== 'admin' && (
+              <Link to={`/${role}/settings`} className="sidebar-link" onClick={() => setMenuOpen(false)}>
+                <Settings size={19} />
+                Settings
+              </Link>
+            )}
+            <button
+              className="sidebar-link"
+              type="button"
+              onClick={() => {
+                setMenuOpen(false)
+                setHelpOpen(true)
+              }}
+            >
+              <CircleHelp size={19} />
+              Help &amp; about
+            </button>
+          </nav>
+        </Dialog>
+      )}
+      {helpOpen && (
+        <Dialog title="About LaundryLoop" onClose={() => setHelpOpen(false)}>
+          <div className="stack help-content">
+            <p>
+              LaundryLoop is an interactive CSC3024 prototype using fictional shops and simulated machine
+              feeds in Bandar Sunway.
+            </p>
+            <p>
+              Pay with the shop’s accepted methods. Staffed drop-off tickets give you a place in line to
+              hand your laundry to staff.
+            </p>
+            <p>
+              Switch roles to see the same workspace as a customer, an operator or an administrator.{' '}
+              {localDemo ? 'This demo saves in the browser.' : 'Your team’s workspace is saved in Supabase.'}
+            </p>
+            <div className="row wrap">
+              <Link
+                to="/admin/demo"
+                className="button button-secondary"
+                onClick={() => setHelpOpen(false)}
+              >
+                Demo Controls
+              </Link>
+              <Button variant="primary" onClick={() => setHelpOpen(false)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {toast && (
+        <div className={`toast toast-${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
+          {toast.tone === 'success' ? <CircleCheck size={21} /> : <CircleAlert size={21} />}
+          <span>{toast.message}</span>
+          <button type="button" aria-label="Dismiss notification" onClick={dismissToast}>
+            <X size={18} />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

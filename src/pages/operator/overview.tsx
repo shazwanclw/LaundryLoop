@@ -1,0 +1,259 @@
+import { type ReactNode } from 'react'
+import { Activity, Cable, ListOrdered, WashingMachine, Wrench } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import {
+  getHoursInfo,
+  getQueueInfo,
+  machineState,
+  machineStateLabels,
+  shopMachines,
+} from '../../domain/selectors'
+import type { Shop, Workspace } from '../../domain/types'
+import { ActionLink, Badge, PageHeader, Panel, SectionHeading } from '../../ui'
+import {
+  priorityRank,
+  stateOrder,
+  activeCase,
+  caseHref,
+  useOperator,
+  PriorityBadge,
+  CounterBadge,
+  BranchLink,
+} from './shared'
+
+function MetricLink({
+  to,
+  label,
+  value,
+  hint,
+  icon,
+}: {
+  to: string
+  label: string
+  value: number | string
+  hint?: string
+  icon: ReactNode
+}) {
+  return (
+    <Link to={to} className="op-metric">
+      <span className="op-metric-icon" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="op-metric-copy">
+        <span>{label}</span>
+        <strong>{value}</strong>
+        {hint && <small>{hint}</small>}
+      </span>
+    </Link>
+  )
+}
+
+function BranchRows({ ws, branches }: { ws: Workspace; branches: Shop[] }) {
+  return (
+    <ul className="op-list">
+      {branches.map((shop) => {
+        const machines = shopMachines(ws, shop.id)
+        const available = machines.filter(
+          (machine) => machineState(ws, machine) === 'available',
+        ).length
+        const hours = getHoursInfo(shop.hours, ws.now)
+        const online = ws.integrations[shop.id]?.connected
+        return (
+          <li key={shop.id}>
+            <BranchLink className="op-list-link" path="machines" shopId={shop.id}>
+              <strong>{shop.name}</strong>
+              <span>
+                {shop.area} · {available}/{machines.length} available
+              </span>
+            </BranchLink>
+            <div className="row wrap">
+              <Badge tone={hours.open ? 'green' : 'neutral'}>
+                {hours.open ? 'Open' : 'Closed'}
+              </Badge>
+              {!online && <Badge tone="amber">Feed offline</Badge>}
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+export function OperatorOverview() {
+  const { ws, ownerId, branches, machines, cases } = useOperator()
+  const openCases = cases
+    .filter(activeCase)
+    .sort(
+      (a, b) => priorityRank[b.priority] - priorityRank[a.priority] || a.createdAt - b.createdAt,
+    )
+  const staffed = branches.filter((shop) => shop.counter)
+  const waiting = staffed.reduce((total, shop) => total + getQueueInfo(ws, shop).waiting, 0)
+  const offline = branches.filter((shop) => !ws.integrations[shop.id]?.connected)
+  const states = stateOrder.map((state) => ({
+    state,
+    count: machines.filter((machine) => machineState(ws, machine) === state).length,
+  }))
+  const available = states[0].count
+  const urgent = openCases.filter((entry) => entry.priority === 'urgent').length
+  return (
+    <div className="stack op-page">
+      <PageHeader
+        title="Operations overview"
+        eyebrow={ws.owners[ownerId]?.name}
+        description="Monitor machines, maintenance and staffed counters across your branches."
+        actions={
+          <ActionLink to="/operator/analytics" variant="secondary">
+            <Activity size={17} />
+            Usage analytics
+          </ActionLink>
+        }
+      />
+      <div className="op-metrics">
+        <MetricLink
+          to="/operator/machines?status=available"
+          label="Machines available"
+          value={available}
+          hint={`of ${machines.length} monitored`}
+          icon={<WashingMachine size={19} />}
+        />
+        <MetricLink
+          to="/operator/maintenance?status=open"
+          label="Open cases"
+          value={openCases.length}
+          hint={`${urgent} urgent`}
+          icon={<Wrench size={19} />}
+        />
+        <MetricLink
+          to="/operator/queues"
+          label="Waiting at counters"
+          value={waiting}
+          hint={`${staffed.length} staffed ${staffed.length === 1 ? 'branch' : 'branches'}`}
+          icon={<ListOrdered size={19} />}
+        />
+        <MetricLink
+          to="/operator/integrations"
+          label="Offline feeds"
+          value={offline.length}
+          hint={`${branches.length - offline.length} connected`}
+          icon={<Cable size={19} />}
+        />
+      </div>
+      <div className="op-overview-grid">
+        <Panel className="op-panel">
+          <SectionHeading
+            title="Priority work"
+            action={
+              <Link className="op-text-link" to="/operator/maintenance">
+                Maintenance inbox
+              </Link>
+            }
+          />
+          {openCases.length || offline.length ? (
+            <ul className="op-list">
+              {openCases.slice(0, 4).map((entry) => (
+                <li key={entry.id}>
+                  <Link className="op-list-link" to={caseHref(entry.id)}>
+                    <strong>{entry.category}</strong>
+                    <span>
+                      {ws.shops[entry.shopId]?.name} · {ws.machines[entry.machineId]?.label} ·{' '}
+                      {entry.id}
+                    </span>
+                  </Link>
+                  <PriorityBadge priority={entry.priority} />
+                </li>
+              ))}
+              {offline.slice(0, 2).map((shop) => (
+                <li key={shop.id}>
+                  <BranchLink className="op-list-link" path="integrations" shopId={shop.id}>
+                    <strong>Feed offline</strong>
+                    <span>{shop.name}</span>
+                  </BranchLink>
+                  <Badge tone="amber">Connection</Badge>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="op-panel-empty">
+              There are no open cases or feed interruptions in this scope.
+            </p>
+          )}
+        </Panel>
+        <Panel className="op-panel">
+          <SectionHeading
+            title="Machine states"
+            action={
+              <Link className="op-text-link" to="/operator/machines">
+                View machines
+              </Link>
+            }
+          />
+          {!!machines.length && (
+            <div className="op-state-bar" aria-hidden="true">
+              {states
+                .filter((item) => item.count)
+                .map(({ state, count }) => (
+                  <span className={`op-state-${state}`} key={state} style={{ flex: count }} />
+                ))}
+            </div>
+          )}
+          <dl className="op-state-key">
+            {states.map(({ state, count }) => (
+              <div key={state}>
+                <dt>
+                  <i className={`op-state-${state}`} />
+                  {machineStateLabels[state]}
+                </dt>
+                <dd>{count}</dd>
+              </div>
+            ))}
+          </dl>
+        </Panel>
+      </div>
+      <div className="grid-two">
+        <Panel className="op-panel">
+          <SectionHeading
+            title="Branch activity"
+            action={
+              <Link to="/operator/branches" className="op-text-link">
+                All branches
+              </Link>
+            }
+          />
+          <BranchRows ws={ws} branches={branches} />
+        </Panel>
+        <Panel className="op-panel">
+          <SectionHeading
+            title="Staffed counters"
+            action={
+              <Link to="/operator/queues" className="op-text-link">
+                Manage queues
+              </Link>
+            }
+          />
+          {staffed.length ? (
+            <ul className="op-list">
+              {staffed.map((shop) => {
+                const queue = getQueueInfo(ws, shop)
+                return (
+                  <li key={shop.id}>
+                    <BranchLink className="op-list-link" path="queues" shopId={shop.id}>
+                      <strong>{shop.name}</strong>
+                      <span>
+                        {queue.waiting} waiting · {queue.active - queue.waiting} called or serving
+                      </span>
+                    </BranchLink>
+                    <CounterBadge status={queue.status} />
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <p className="op-panel-empty">
+              Choose a branch with a staffed service to see its counter queue.
+            </p>
+          )}
+        </Panel>
+      </div>
+    </div>
+  )
+}
