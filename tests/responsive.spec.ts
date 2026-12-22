@@ -31,8 +31,8 @@ test('tablet navigation works after rotating between compact and desktop layouts
   await page.setViewportSize({ width: 834, height: 1194 })
   await expect(menu).toHaveAttribute('aria-expanded', 'false')
   await menu.click()
-  await closeNavigation.getByRole('link', { name: 'Live Machines' }).click()
-  await expect(page.getByRole('heading', { name: 'Live Machines', level: 1 })).toBeVisible()
+  await closeNavigation.getByRole('link', { name: 'Find laundry' }).click()
+  await expect(page.getByRole('heading', { name: 'Find laundry', level: 1 })).toBeVisible()
 })
 
 test('operator machine results open as cards on phones and the full table can scroll', async ({ page }) => {

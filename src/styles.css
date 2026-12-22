@@ -136,6 +136,7 @@ textarea { resize: vertical; }
 .sidebar-link { position: relative; border-radius: 10px; display: flex; width: 100%; align-items: center; gap: 10px; border: 0; text-align: left; padding: 10px 12px; min-height: 44px; color: #354965; font-size: .89rem; font-weight: 680; background: transparent; margin: 1px 0; }
 .sidebar-link:hover { background: #f2f6fd; color: #1947b3; }
 .sidebar-link.active { color: #1648c4; background: #eaf1ff; font-weight: 800; }
+.nav-count { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; display: inline-grid; place-items: center; background: var(--blue); color: #fff; font-size: .74rem; font-weight: 800; }
 .sidebar-link.active::before { content: ''; width: 3px; height: 18px; border-radius: 4px; background: var(--blue); position: absolute; left: 0; top: calc(50% - 9px); }
 .sidebar-bottom { margin-top: auto; padding-top: 10px; border-top: 1px solid #e9eef5; }
 .workspace-shell { margin-left: var(--sidebar); min-height: 100dvh; display: flex; flex-direction: column; }
@@ -204,6 +205,8 @@ textarea { resize: vertical; }
   .mobile-nav { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); position: fixed; inset: auto 0 0; background: #fff; z-index: 14; border-top: 1px solid var(--line); padding: 4px max(7px,env(safe-area-inset-right, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)) max(7px,env(safe-area-inset-left, 0px)); min-height: var(--nav-offset); gap: 2px; }
   .mobile-nav :is(a,button) { min-width: 0; min-height: 49px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-weight: 740; font-size: .68rem; line-height: 1.16; color: #405471; border: 0; border-radius: 9px; background: transparent; text-align: center; padding: 3px 2px; overflow-wrap: anywhere; }
   .mobile-nav a.active { background: #eaf1ff; color: #184bc7; }
+  .mobile-nav a { position: relative; }
+  .mobile-nav .nav-count { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; min-width: 18px; height: 18px; padding: 0 5px; font-size: .66rem; }
   .mobile-dialog-nav .nav-section { margin-bottom: 13px; }
   .toast { bottom: calc(var(--nav-offset) + 10px); right: max(12px, env(safe-area-inset-right, 0px)); }
 }

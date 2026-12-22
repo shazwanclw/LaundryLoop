@@ -38,7 +38,7 @@ test('small screens fit the workspace and keep the demo data label visible', asy
     expect(headerFits).toBe(true)
     await page.getByRole('button', { name: 'More navigation', exact: true }).click()
     await expect(
-      page.getByRole('dialog').getByRole('link', { name: 'Live Machines', exact: true }),
+      page.getByRole('dialog').getByRole('link', { name: 'Find laundry', exact: true }),
     ).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)

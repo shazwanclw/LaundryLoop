@@ -51,6 +51,7 @@ import type {
   WeeklyHours,
   Workspace,
 } from '../domain/types'
+import { customerActivity, linkedReportCase } from '../domain/activity'
 import { useWorkspace } from '../store'
 import {
   ActionLink,
@@ -115,6 +116,27 @@ function machineIcon(type: Machine['type'], size = 20) {
   )
 }
 
+/** My Laundry gathers cycles, drop-off tickets and reports in one place, each with a live count. */
+function LaundryTabs({ current }: { current: 'cycles' | 'drop-off' | 'reports' }) {
+  const ws = useWorkspace((state) => state.ws)
+  const { running, finished, ticket, openReports } = customerActivity(ws)
+  const tabs = [
+    { id: 'cycles', label: 'Cycles', to: MY_LAUNDRY, count: running.length + finished.length },
+    { id: 'drop-off', label: 'Drop-off', to: MY_QUEUE, count: ticket ? 1 : 0 },
+    { id: 'reports', label: 'Reports', to: REPORTS, count: openReports.length },
+  ] as const
+  return (
+    <nav className="laundry-tabs" aria-label="My Laundry">
+      {tabs.map((tab) => (
+        <Link key={tab.id} to={tab.to} aria-current={tab.id === current ? 'page' : undefined}>
+          {tab.label}
+          {tab.count > 0 && <span aria-label={`${tab.count} in progress`}>{tab.count}</span>}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
 function Progress({ value, label }: { value: number; label: string }) {
   return <progress className="activity-progress" aria-label={label} value={value} max={100} />
 }
@@ -154,6 +176,8 @@ export function CustomerMachine() {
       activeTracking(item),
   )
   const followed = ws.follows.includes(machine.id)
+  const myReport = customerActivity(ws).openReports.find((report) => report.machineId === machine.id)
+  const myReportStatus = myReport ? (linkedReportCase(ws, myReport).current?.status ?? 'pending') : undefined
   const feed = ws.integrations[shop.id]
   const updateTime = observedAt(ws, machine)
   const opening = getHoursInfo(shop.hours, ws.now)
@@ -199,11 +223,23 @@ export function CustomerMachine() {
         description={`${shop.name} · ${shop.area}`}
         back={{ to: shopHref(shop.id), label: shop.name }}
         actions={
-          <ActionLink to={reportHref(machine)} variant="secondary">
-            <CircleAlert size={16} /> Report issue
-          </ActionLink>
+          myReport ? (
+            <ActionLink to={`${REPORTS}/${encodeURIComponent(myReport.id)}`} variant="secondary">
+              <ClipboardList size={16} /> View my report
+            </ActionLink>
+          ) : (
+            <ActionLink to={reportHref(machine)} variant="secondary">
+              <CircleAlert size={16} /> Report issue
+            </ActionLink>
+          )
         }
       />
+      {myReport && myReportStatus && (
+        <p className="activity-callout" role="status">
+          <CircleAlert size={18} aria-hidden="true" />
+          You reported this machine ({myReport.id}). Status: {caseStatusLabels[myReportStatus]}.
+        </p>
+      )}
       <div className="activity-detail-grid">
         <Panel className="activity-machine-card">
           <div className="activity-machine-illustration" aria-hidden="true">
@@ -459,6 +495,11 @@ function SessionCard({ tracking, focused, onStop }: { tracking: Tracking; focuse
         </div>
       )}
       <div className="activity-card-footer">
+        {notifiedCompletion && machine.type === 'washer' && (
+          <ActionLink to={`${shopHref(shop.id)}?type=dryer&state=available`} variant="primary">
+            <Wind size={16} /> Find a free dryer
+          </ActionLink>
+        )}
         <ActionLink to={machineHref(machine)} variant="secondary">
           View machine
         </ActionLink>
@@ -509,13 +550,14 @@ export function MyLaundry() {
     <div className="activity-page">
       <PageHeader
         title="My Laundry"
-        description="Track your cycles and personal reminders."
+        description="Your cycles, drop-off tickets and reports in one place."
         actions={
           <ActionLink to="/customer/machines" variant="secondary">
             Find a machine
           </ActionLink>
         }
       />
+      <LaundryTabs current="cycles" />
       <div className="activity-tabs" role="group" aria-label="Session history">
         <button type="button" aria-pressed={tab === 'active'} onClick={() => selectTab('active')}>
           Active <span>{active.length}</span>
@@ -1006,9 +1048,16 @@ export function DropOffDetail() {
                 Join queue
               </Button>
             ) : (
-              <ActionLink to={DROP_OFF} variant="secondary">
-                Find another counter
-              </ActionLink>
+              <>
+                <ActionLink to={DROP_OFF} variant="secondary">
+                  Find another counter
+                </ActionLink>
+                {shopMachines(ws, shop.id).length > 0 && (
+                  <ActionLink to={`${shopHref(shop.id)}?state=available`} variant="secondary">
+                    <WashingMachine size={16} /> Wash it yourself here
+                  </ActionLink>
+                )}
+              </>
             )}
           </div>
         </Panel>
@@ -1244,14 +1293,15 @@ export function MyQueue() {
   return (
     <div className="activity-page">
       <PageHeader
-        title="My Queue"
-        description="Check your staffed drop-off ticket or find a handover receipt."
+        title="My Laundry"
+        description="Your cycles, drop-off tickets and reports in one place."
         actions={!active && hasHistory && (
           <ActionLink to={DROP_OFF} variant="secondary">
             Browse counters
           </ActionLink>
         )}
       />
+      <LaundryTabs current="drop-off" />
       {active && location.state?.joined && (
         <div className="activity-confirmation" role="status">
           <Check size={18} aria-hidden="true" />
@@ -1488,7 +1538,7 @@ export function NewReport() {
       <PageHeader
         title="Report a machine issue"
         description="Send the details to the laundromat operator for review."
-        back={{ to: REPORTS, label: 'My reports' }}
+        back={{ to: REPORTS, label: 'My Laundry · Reports' }}
       />
       <Panel className="activity-report-form-panel">
         <form className="activity-form" onSubmit={submit}>
@@ -1666,19 +1716,6 @@ const caseTones = {
   unconfirmed: 'neutral',
 } as const
 
-function linkedReportCase(ws: Workspace, report: FaultReport) {
-  const linked = ws.cases[report.caseId]
-  const visited = new Set<string>()
-  let current = linked
-  while (current?.status === 'duplicate' && current.linkedCaseId && !visited.has(current.id)) {
-    visited.add(current.id)
-    const next = ws.cases[current.linkedCaseId]
-    if (!next || visited.has(next.id)) break
-    current = next
-  }
-  return { original: linked, current }
-}
-
 function reportGroup(status: MaintenanceCase['status'] | undefined) {
   if (!status || status === 'pending') return 'pending'
   if (status === 'resolved') return 'resolved'
@@ -1716,13 +1753,20 @@ function ReportDetail({ report, submitted }: { report: FaultReport; submitted: b
       <PageHeader
         title={`Report ${report.id}`}
         description={`${shop?.name ?? 'Laundromat'} · ${machine?.label ?? 'Machine report'}`}
-        back={{ to: REPORTS, label: 'My reports' }}
+        back={{ to: REPORTS, label: 'My Laundry · Reports' }}
         actions={
-          shop && (
-            <ActionLink to={shopHref(shop.id)} variant="secondary">
-              Back to shop
-            </ActionLink>
-          )
+          <>
+            {machine && status !== 'resolved' && (
+              <ActionLink to={alternativesHref(machine)} variant={submitted ? 'primary' : 'secondary'}>
+                Find another {machine.type}
+              </ActionLink>
+            )}
+            {shop && (
+              <ActionLink to={shopHref(shop.id)} variant="secondary">
+                Back to shop
+              </ActionLink>
+            )}
+          </>
         }
       />
       {submitted && (
@@ -1822,14 +1866,15 @@ export function Reports() {
   return (
     <div className="activity-page">
       <PageHeader
-        title="My Reports"
-        description="Track the machine issues you’ve submitted."
+        title="My Laundry"
+        description="Your cycles, drop-off tickets and reports in one place."
         actions={
           <ActionLink to={`${REPORTS}/new`} variant="primary">
             <CircleAlert size={17} /> Report an issue
           </ActionLink>
         }
       />
+      <LaundryTabs current="reports" />
       {reports.length > 0 && (
         <Panel className="activity-filter-panel">
           <div className="activity-filter-bar">

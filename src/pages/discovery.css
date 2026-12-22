@@ -17,11 +17,17 @@
 .hero-shortcuts a:hover { background: #a6c6ff40; border-color: #b9d1ff8f; }
 .hero-shortcuts a:focus-visible { outline-color: #e4eeff; }
 
-.overview-activity { display: grid; gap: 8px; }
-.overview-activity-link { display: flex; gap: 10px; align-items: center; padding: 12px 15px; border: 1px solid #b9cef6; border-radius: 12px; background: #edf4ff; color: #24457d; font-size: .91rem; }
-.overview-activity-link > svg { color: #1849d3; }
-.overview-activity-link:hover { background: #e3eeff; }
-.activity-link-action { margin-left: auto; color: #1545be; white-space: nowrap; font-weight: 750; }
+.right-now { display: grid; gap: 10px; }
+.right-now h2 { font-size: 1.05rem; }
+.right-now-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill,minmax(280px,1fr)); gap: 10px; }
+.right-now-item { display: flex; align-items: center; gap: 12px; height: 100%; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: 12px; background: #fff; color: var(--ink); box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; }
+.right-now-item:hover { border-color: #afbfe3; border-left-color: var(--blue); box-shadow: 0 4px 12px #14356a0d; }
+.right-now-item > svg { margin-left: auto; flex-shrink: 0; color: #1545be; }
+.right-now-icon { display: inline-grid; place-items: center; flex-shrink: 0; width: 38px; height: 38px; border-radius: 10px; background: #e8efff; color: #1a50dc; }
+.right-now-text { display: grid; gap: 2px; min-width: 0; }
+.right-now-text span { color: #4a5d78; font-size: .84rem; }
+.right-now-done { border-left-color: #0b8a5b; }
+.right-now-done .right-now-icon { background: #e0f5eb; color: #087951; }
 
 .overview-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
 .overview-metric { background: white; border: 1px solid var(--line); border-radius: 14px; min-width: 0; padding: 13px; box-shadow: var(--shadow); display: flex; align-items: center; gap: 11px; transition: border-color .15s,box-shadow .15s; }
@@ -198,9 +204,6 @@
   .shop-card { padding: 14px; }
   .shop-card .tile-icon { width: 42px; height: 42px; }
   .shop-availability div { padding: 7px 9px; }
-  .overview-activity-link { flex-wrap: wrap; gap: 5px; }
-  .overview-activity-link > span:not(.activity-link-action) { flex-basis: 100%; }
-  .activity-link-action { margin-left: 0; }
   .counter-preview { grid-template-columns: 36px 1fr; }
   .counter-preview .tile-icon { width: 36px; height: 36px; }
   .counter-preview .button { grid-column: 1/-1; }

@@ -283,3 +283,10 @@
 @media (prefers-reduced-motion: reduce) {
   .activity-switch-line input.activity-switch::before { transition: none; }
 }
+
+/* My Laundry: one place for cycles, drop-off and reports */
+.laundry-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--activity-line, #dfe6f1); overflow-x: auto; }
+.laundry-tabs a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; margin-bottom: -1px; border-bottom: 3px solid transparent; color: #4a5d78; font-weight: 720; white-space: nowrap; }
+.laundry-tabs a:hover { color: #1648c4; }
+.laundry-tabs a[aria-current='page'] { color: #1648c4; border-bottom-color: #1648c4; }
+.laundry-tabs span { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; display: inline-grid; place-items: center; background: #1854e9; color: #fff; font-size: .74rem; font-weight: 800; }

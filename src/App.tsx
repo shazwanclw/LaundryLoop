@@ -26,6 +26,7 @@ import type { LucideIcon } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ComponentType } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { customerActivity } from './domain/activity'
 import { ageLabel, fmtTime, ownedShops, scopedNotifications } from './domain/selectors'
 import type { Category, Role } from './domain/types'
 import { Compare, CustomerOverview, Explore, LiveMachines, ShopDetail } from './pages/Discovery'
@@ -71,25 +72,41 @@ interface NavItem {
   label: string
   route: string
   icon: LucideIcon
+  /** Other pages that belong to this section, so it stays highlighted while the user works there. */
+  also?: string[]
+}
+
+const inSection = (pathname: string, role: Role, item: Pick<NavItem, 'route' | 'also'>) =>
+  [item.route, ...(item.also ?? [])].some(
+    (route) => pathname === `/${role}/${route}` || pathname.startsWith(`/${role}/${route}/`),
+  )
+
+/** Count of in-progress items shown on My Laundry wherever the customer is. */
+function ActivityCount({ route }: { route: string }) {
+  const ws = useWorkspace((state) => state.ws)
+  if (route !== 'my-laundry') return null
+  const { count } = customerActivity(ws)
+  return count ? (
+    <span className="nav-count" aria-label={`${count} in progress`}>
+      {count}
+    </span>
+  ) : null
 }
 const menus: Record<Role, { label: string; items: NavItem[] }[]> = {
   customer: [
     {
-      label: 'Discover',
+      label: 'Laundry',
       items: [
-        { label: 'Overview', route: 'overview', icon: House },
-        { label: 'Explore', route: 'explore', icon: Compass },
-        { label: 'Live Machines', route: 'machines', icon: WashingMachine },
-        { label: 'Busy Hours', route: 'usage', icon: ChartNoAxesCombined },
+        { label: 'Home', route: 'overview', icon: House },
+        { label: 'Find laundry', route: 'explore', also: ['machines', 'laundromats', 'compare'], icon: Compass },
+        { label: 'Drop-off', route: 'drop-off', icon: Store },
+        { label: 'Busy hours', route: 'usage', icon: ChartNoAxesCombined },
       ],
     },
     {
-      label: 'Your laundry',
+      label: 'Yours',
       items: [
-        { label: 'My Laundry', route: 'my-laundry', icon: PackageCheck },
-        { label: 'Drop-Off Services', route: 'drop-off', icon: Store },
-        { label: 'My Queue', route: 'my-queue', icon: ListOrdered },
-        { label: 'My Reports', route: 'reports', icon: CircleAlert },
+        { label: 'My Laundry', route: 'my-laundry', also: ['my-queue', 'reports'], icon: PackageCheck },
       ],
     },
   ],
@@ -151,19 +168,23 @@ function NavItems({ role, onNavigate }: { role: Role; onNavigate?: () => void })
       {menus[role].map((section) => (
         <div className="nav-section" key={section.label}>
           <p className="nav-section-title">{section.label}</p>
-          {section.items.map(({ icon: Icon, label, route }) => {
+          {section.items.map((item) => {
+            const { icon: Icon, label, route } = item
             const filters =
               carriesDiscoveryFilters && ['explore', 'machines'].includes(route) ? location.search : ''
+            const current = inSection(location.pathname, role, item)
             return (
-              <NavLink
+              <Link
                 key={route}
                 to={`/${role}/${route}${filters}`}
-                className="sidebar-link"
+                className={`sidebar-link${current ? ' active' : ''}`}
+                aria-current={current ? 'page' : undefined}
                 onClick={onNavigate}
               >
                 <Icon size={19} strokeWidth={1.85} aria-hidden="true" />
                 {label}
-              </NavLink>
+                {role === 'customer' && <ActivityCount route={route} />}
+              </Link>
             )
           })}
         </div>
@@ -418,12 +439,12 @@ function AppRoutes({ role }: { role: Role }) {
   )
 }
 
-const mobileRoutes: Record<Role, { label: string; route: string; icon: LucideIcon }[]> = {
+const mobileRoutes: Record<Role, NavItem[]> = {
   customer: [
     { label: 'Home', route: 'overview', icon: House },
-    { label: 'Explore', route: 'explore', icon: Compass },
-    { label: 'My Laundry', route: 'my-laundry', icon: WashingMachine },
-    { label: 'My Queue', route: 'my-queue', icon: ListOrdered },
+    { label: 'Find', route: 'explore', also: ['machines', 'laundromats', 'compare'], icon: Compass },
+    { label: 'Drop-off', route: 'drop-off', icon: Store },
+    { label: 'My Laundry', route: 'my-laundry', also: ['my-queue', 'reports'], icon: WashingMachine },
   ],
   operator: [
     { label: 'Home', route: 'overview', icon: House },
@@ -468,7 +489,7 @@ export function App() {
   const displayedBranch = ws.shops[linkedBranch]?.ownerId === ownerId ? linkedBranch : branchId
   const section = menus[role]
     .flatMap((group) => group.items)
-    .find((item) => location.pathname.startsWith(`/${role}/${item.route}`))
+    .find((item) => inSection(location.pathname, role, item))
   const pageLabel =
     section?.label ??
     (location.pathname.endsWith('/notifications')
@@ -671,12 +692,22 @@ export function App() {
         </footer>
       </div>
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        {mobileRoutes[role].map(({ label, route, icon: Icon }) => (
-          <NavLink key={route} to={`/${role}/${route}`}>
-            <Icon size={21} strokeWidth={1.85} aria-hidden="true" />
-            <span>{label}</span>
-          </NavLink>
-        ))}
+        {mobileRoutes[role].map((item) => {
+          const { label, route, icon: Icon } = item
+          const current = inSection(location.pathname, role, item)
+          return (
+            <Link
+              key={route}
+              to={`/${role}/${route}`}
+              className={current ? 'active' : undefined}
+              aria-current={current ? 'page' : undefined}
+            >
+              <Icon size={21} strokeWidth={1.85} aria-hidden="true" />
+              <span>{label}</span>
+              {role === 'customer' && <ActivityCount route={route} />}
+            </Link>
+          )
+        })}
         <button
           type="button"
           aria-label="More navigation"

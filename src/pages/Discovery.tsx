@@ -2,6 +2,7 @@ import {
   ArrowRight,
   Building2,
   Check,
+  CircleAlert,
   Clock3,
   GitCompareArrows,
   Heart,
@@ -19,18 +20,19 @@ import {
   X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { analyticsDate, buildUsageAnalytics } from '../domain/analytics'
+import { customerActivity, linkedReportCase } from '../domain/activity'
 import {
   ageLabel,
+  caseStatusLabels,
   counterStateLabels,
   currentCycle,
-  CUSTOMER_ID,
   filterMachines,
   getHoursInfo,
   getQueueInfo,
-  isActiveTicket,
+  getTicketProgress,
   machineHref,
   machineState,
   machineStateLabels,
@@ -357,44 +359,106 @@ function MetricLink({
   )
 }
 
-function RecentActivity({ ws }: { ws: Workspace }) {
-  const session = Object.values(ws.tracking).find(
-    (item) => item.stoppedAt === undefined && item.completedAt === undefined,
-  )
-  const ticket = Object.values(ws.tickets).find(
-    (item) => item.customerId === CUSTOMER_ID && isActiveTicket(item),
-  )
-  if (!session && !ticket) return null
+/** One switch between the two ways of finding laundry, keeping the same filters. */
+function FindViews({ current, params }: { current: 'shops' | 'machines'; params: URLSearchParams }) {
+  const views = [
+    { id: 'shops', label: 'Shops', icon: Store, to: at('/customer/explore', params) },
+    { id: 'machines', label: 'Machines', icon: WashingMachine, to: at('/customer/machines', params) },
+  ] as const
   return (
-    <div className="overview-activity">
-      {session && (
-        <Link to={`/customer/my-laundry?session=${session.id}`} className="overview-activity-link">
-          <WashingMachine size={20} aria-hidden="true" />
-          <strong>{ws.machines[session.machineId].label}</strong>
-          <span>
-            {session.kind === 'verified' ? 'Cycle tracking active' : 'Estimated reminder'} ·{' '}
-            {ws.shops[ws.machines[session.machineId].shopId].name}
-          </span>
-          <span className="activity-link-action">
-            My Laundry <ArrowRight size={15} aria-hidden="true" />
-          </span>
+    <nav className="segmented" aria-label="Find laundry by">
+      {views.map(({ id, label, icon: Icon, to }) => (
+        <Link
+          key={id}
+          to={to}
+          className={`button button-${id === current ? 'secondary' : 'ghost'}`}
+          aria-current={id === current ? 'page' : undefined}
+        >
+          <Icon size={17} aria-hidden="true" /> {label}
         </Link>
-      )}
-      {ticket && (
-        <Link to={`/customer/my-queue?ticket=${ticket.id}`} className="overview-activity-link">
-          <UsersRound size={20} aria-hidden="true" />
-          <strong>Ticket {ticket.id}</strong>
-          <span>
-            {ticket.status === 'called'
-              ? 'It’s your turn'
-              : `Staffed counter · ${ws.shops[ticket.shopId].name}`}
-          </span>
-          <span className="activity-link-action">
-            My Queue <ArrowRight size={15} aria-hidden="true" />
-          </span>
-        </Link>
-      )}
-    </div>
+      ))}
+    </nav>
+  )
+}
+
+const minutesLeft = (ms: number) => `${Math.max(1, Math.ceil(ms / 60_000))} min left`
+
+/** The customer's laundry in progress, so every task can be picked up again from Home. */
+function RightNow({ ws }: { ws: Workspace }) {
+  const { running, finished, ticket, openReports } = customerActivity(ws)
+  const items: { key: string; to: string; icon: LucideIcon; title: string; detail: string; done?: boolean }[] = []
+  for (const session of finished) {
+    const machine = ws.machines[session.machineId]
+    if (!machine) continue
+    items.push({
+      key: session.id,
+      to: `/customer/my-laundry?session=${session.id}`,
+      icon: Check,
+      title: `${machine.label} is done`,
+      detail:
+        session.kind === 'verified' ? `Ready to collect · ${ws.shops[machine.shopId].name}` : 'Reminder due · check the machine',
+      done: true,
+    })
+  }
+  for (const session of running) {
+    const machine = ws.machines[session.machineId]
+    if (!machine) continue
+    const remaining = session.endsAt - ws.now
+    items.push({
+      key: session.id,
+      to: `/customer/my-laundry?session=${session.id}`,
+      icon: machine.type === 'dryer' ? Wind : WashingMachine,
+      title: machine.label,
+      detail: `${remaining > 0 ? minutesLeft(remaining) : 'Finishing'} · ${ws.shops[machine.shopId].name}`,
+    })
+  }
+  if (ticket) {
+    const progress = getTicketProgress(ws, ticket)
+    items.push({
+      key: ticket.id,
+      to: `/customer/my-queue?ticket=${ticket.id}`,
+      icon: UsersRound,
+      title: `Ticket ${ticket.id}`,
+      detail:
+        ticket.status === 'called'
+          ? 'It’s your turn · go to the counter'
+          : ticket.status === 'serving'
+            ? 'Staff are taking your laundry'
+            : `${progress.ahead} ahead · ${ws.shops[ticket.shopId].name}`,
+      done: ticket.status === 'called',
+    })
+  }
+  for (const report of openReports) {
+    const status = linkedReportCase(ws, report).current?.status ?? 'pending'
+    items.push({
+      key: report.id,
+      to: `/customer/reports/${encodeURIComponent(report.id)}`,
+      icon: CircleAlert,
+      title: `Report ${report.id}`,
+      detail: `${caseStatusLabels[status]} · ${ws.machines[report.machineId]?.label ?? report.category}`,
+    })
+  }
+  if (!items.length) return null
+  return (
+    <section className="right-now" aria-labelledby="right-now-title">
+      <h2 id="right-now-title">Right now</h2>
+      <ul className="right-now-list">
+        {items.map(({ key, to, icon: Icon, title, detail, done }) => (
+          <li key={key}>
+            <Link to={to} className={`right-now-item${done ? ' right-now-done' : ''}`}>
+              <span className="right-now-icon">
+                <Icon size={19} aria-hidden="true" />
+              </span>
+              <span className="right-now-text">
+                <strong>{title}</strong>
+                <span>{detail}</span>
+              </span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -434,7 +498,7 @@ export function CustomerOverview() {
 
   return (
     <div className="overview stack">
-      <RecentActivity ws={ws} />
+      <RightNow ws={ws} />
       <section className="discovery-hero" aria-labelledby="overview-title">
         <div className="hero-photo" aria-hidden="true" />
         <div className="hero-content">
@@ -520,7 +584,7 @@ export function CustomerOverview() {
             description="Closest shops with confirmed availability"
             action={
               <Link className="text-link" to="/customer/explore">
-                Explore all <ArrowRight size={16} aria-hidden="true" />
+                See all <ArrowRight size={16} aria-hidden="true" />
               </Link>
             }
           />
@@ -535,7 +599,7 @@ export function CustomerOverview() {
               <EmptyState
                 title="No confirmed availability nearby"
                 description="Explore the network for opening hours and feed status."
-                action={<ActionLink to="/customer/explore">Explore laundromats</ActionLink>}
+                action={<ActionLink to="/customer/explore">Find laundry</ActionLink>}
               />
             </Panel>
           )}
@@ -944,13 +1008,9 @@ export function Explore() {
   return (
     <div className="stack">
       <PageHeader
-        title="Explore laundromats"
-        description="Compare shops across Bandar Sunway by location, price and machine availability."
-        actions={
-          <ActionLink to={at('/customer/machines', params)}>
-            <WashingMachine size={17} aria-hidden="true" /> Browse machines
-          </ActionLink>
-        }
+        title="Find laundry"
+        description="Choose a shop by distance, price and free machines."
+        actions={<FindViews current="shops" params={params} />}
       />
       <FilterBar ws={ws} params={params} filters={filters} update={update} />
       <div className="discovery-results-head split">
@@ -1074,13 +1134,9 @@ export function LiveMachines() {
   return (
     <div className="stack">
       <PageHeader
-        title="Live Machines"
-        description="Find a specific machine and check the latest simulated feed."
-        actions={
-          <ActionLink to={at('/customer/explore', params)}>
-            <Store size={17} aria-hidden="true" /> Browse shops
-          </ActionLink>
-        }
+        title="Find laundry"
+        description="Search every machine by size, price and live status."
+        actions={<FindViews current="machines" params={params} />}
       />
       <FilterBar ws={ws} params={params} filters={filters} update={update} shopSelect />
       <div className="discovery-results-head split">
@@ -1205,17 +1261,28 @@ export function ShopDetail() {
   const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
   const flash = useWorkspace((state) => state.flash)
-  const [type, setType] = useState('any')
-  const [state, setState] = useState('any')
+  const [params] = useSearchParams()
+  const linkedType = params.get('type')
+  const linkedState = params.get('state')
+  const [type, setType] = useState(linkedType === 'washer' || linkedType === 'dryer' ? linkedType : 'any')
+  const [state, setState] = useState(linkedState && linkedState in machineStateLabels ? linkedState : 'any')
   const [size, setSize] = useState(0)
   const [directions, setDirections] = useState(false)
+  const linkedFilter = Boolean(linkedType || linkedState)
+  useEffect(() => {
+    if (!linkedFilter) return
+    const frame = requestAnimationFrame(() =>
+      document.getElementById('shop-machines')?.scrollIntoView({ block: 'start' }),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [linkedFilter, shopId])
   const shop = ws.shops[shopId]
   if (!shop)
     return (
       <Panel>
         <EmptyState
           title="Laundromat unavailable"
-          action={<ActionLink to="/customer/explore">Explore laundromats</ActionLink>}
+          action={<ActionLink to="/customer/explore">Find laundry</ActionLink>}
         />
       </Panel>
     )
@@ -1237,7 +1304,7 @@ export function ShopDetail() {
       <PageHeader
         title={shop.name}
         description={`${shop.location} · ${shop.distanceKm.toFixed(1)} km from the demo origin`}
-        back={{ to: '/customer/explore', label: 'Explore laundromats' }}
+        back={{ to: '/customer/explore', label: 'Find laundry' }}
         actions={
           <>
             <Button aria-pressed={saved} onClick={() => dispatch({ type: 'toggle-favourite', shopId })}>
@@ -1344,7 +1411,7 @@ export function ShopDetail() {
           <ActionLink to="/customer/explore?available=1&open=1">Find alternatives</ActionLink>
         </div>
       )}
-      <Panel>
+      <Panel id="shop-machines">
         <SectionHeading
           title="Machines at this shop"
           description="Select a machine to see details, follow it or report an issue."
@@ -1500,7 +1567,7 @@ export function Compare() {
       <PageHeader
         title="Compare laundromats"
         description="Compare current availability and practical details side by side."
-        back={{ to: '/customer/explore', label: 'Explore laundromats' }}
+        back={{ to: '/customer/explore', label: 'Find laundry' }}
         actions={
           shops.length ? (
             <Button onClick={() => dispatch({ type: 'clear-comparison' })}>Clear comparison</Button>
@@ -1515,7 +1582,7 @@ export function Compare() {
             icon={<GitCompareArrows size={26} />}
             action={
               <ActionLink to="/customer/explore" variant="primary">
-                Explore laundromats
+                Find laundry
               </ActionLink>
             }
           />
