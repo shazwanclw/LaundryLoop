@@ -76,3 +76,25 @@ test('nearby shops show the same quieter hour as their all-days chart', async ({
   await expect(page.getByRole('heading', { name: 'Typical busy hours' })).toBeVisible()
   await expect(page.getByText(/Usually quieter/)).toContainText(time)
 })
+
+test('customer search and filters work on a narrow phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  for (const [path, label, filter] of [
+    ['explore', 'Search laundromats', 'Minimum capacity'],
+    ['drop-off', 'Search drop-off counters', 'Service'],
+  ]) {
+    await page.goto('/customer/' + path)
+    const search = page.getByRole('searchbox', { name: label })
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    await expect(filters).toHaveAttribute('aria-expanded', 'false')
+    await search.pressSequentially('LaGoon Loop')
+    await expect(page.getByRole('heading', { name: 'Lagoon Loop Laundry', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Suds & Co. Studio', exact: true })).toHaveCount(0)
+    await filters.click()
+    await expect(page.getByRole('combobox', { name: filter, exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+    await page.getByRole('button', { name: 'Clear search' }).click()
+    await expect(search).toHaveValue('')
+    await expect(search).toBeFocused()
+  }
+})

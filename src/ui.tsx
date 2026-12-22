@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, CircleAlert, CircleCheck, Clock3, HelpCircle, Inbox, X } from 'lucide-react'
+import { ArrowLeft, Check, CircleAlert, CircleCheck, Clock3, HelpCircle, Inbox, Search, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -46,6 +46,65 @@ export function ActionLink({
     <Link to={to} className={`button button-${variant} ${className}`}>
       {children}
     </Link>
+  )
+}
+
+export function BrowseSearch({
+  label,
+  placeholder,
+  value,
+  onChange,
+}: {
+  label: string
+  placeholder: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  const [draft, setDraft] = useState(value)
+  const timer = useRef<number | undefined>(undefined)
+  const change = useRef(onChange)
+  change.current = onChange
+
+  useEffect(() => {
+    if (timer.current === undefined) setDraft(value)
+  }, [value])
+
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  function editSearch(next: string) {
+    setDraft(next)
+    window.clearTimeout(timer.current)
+    if (!next) {
+      timer.current = undefined
+      change.current('')
+      return
+    }
+    timer.current = window.setTimeout(() => {
+      timer.current = undefined
+      change.current(next)
+    }, 180)
+  }
+  return (
+    <div className="browse-search" role="search" aria-label={label}>
+      <Search size={18} aria-hidden="true" />
+      <input
+        ref={input}
+        type="search"
+        aria-label={label}
+        placeholder={placeholder}
+        value={draft}
+        onChange={(event) => editSearch(event.target.value)}
+      />
+      {draft && (
+        <Button variant="ghost" aria-label="Clear search" onClick={() => {
+          editSearch('')
+          input.current?.focus()
+        }}>
+          <X size={17} aria-hidden="true" />
+        </Button>
+      )}
+    </div>
   )
 }
 

@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { analyticsDate, buildUsageAnalytics, earliestHistoryDate, hourLabel } from '../domain/analytics'
 import { customerActivity, linkedReportCase } from '../domain/activity'
@@ -48,6 +48,7 @@ import { useWorkspace } from '../store'
 import {
   ActionLink,
   Badge,
+  BrowseSearch,
   Button,
   Dialog,
   EmptyState,
@@ -645,8 +646,14 @@ function FilterBar({
   params: URLSearchParams
   shopSelect?: boolean
 }) {
-  const [advanced, setAdvanced] = useState(false)
-  const extraFilters = [
+  const [expanded, setExpanded] = useState(false)
+  const filtersId = useId()
+  const activeFilters = [
+    filters.type === 'washer' ? 'Washers' : filters.type === 'dryer' ? 'Dryers' : '',
+    filters.minKg && filters.minKg + ' kg and up',
+    filters.state && filters.state !== 'any' && machineStateLabels[filters.state],
+    filters.openOnly && 'Open now',
+    filters.savedOnly && 'Saved shops',
     filters.area,
     filters.shopId && ws.shops[filters.shopId]?.name,
     filters.maxPrice && 'Up to RM ' + filters.maxPrice,
@@ -658,103 +665,96 @@ function FilterBar({
   const areas = [...new Set(shops.map((shop) => shop.area))].sort()
   const payments = [...new Set(shops.flatMap((shop) => shop.payments))].sort()
 
+  function clearFilters() {
+    update(Object.fromEntries(
+      [...params.keys()].filter((key) => key !== 'view' && key !== 'q').map((key) => [key, '']),
+    ))
+  }
+
   return (
-    <Panel className="discovery-filters">
-      <div className="filter-fields">
-        <Field label="Search">
-          <div className="search-input">
-            <Search size={18} aria-hidden="true" />
-            <input
-              placeholder={shopSelect ? 'Machine, shop or area' : 'Shop or neighbourhood'}
-              value={filters.query ?? ''}
-              onChange={(event) => update({ q: event.target.value })}
-            />
-          </div>
-        </Field>
-        <Field label="Machine type">
-          <select value={filters.type} onChange={(event) => update({ type: event.target.value })}>
-            <option value="any">All machines</option>
-            <option value="washer">Washer</option>
-            <option value="dryer">Dryer</option>
-          </select>
-        </Field>
-        <Field label="Minimum capacity">
-          <select
-            value={filters.minKg || '0'}
-            onChange={(event) =>
-              update({ capacity: event.target.value === '0' ? '' : event.target.value, minKg: '' })
-            }
-          >
-            <option value="0">Any capacity</option>
-            {[8, 10, 12, 16].map((kg) => (
-              <option key={kg} value={kg}>
-                {kg} kg or more
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Machine status">
-          <select
-            value={filters.state}
-            onChange={(event) =>
-              update({
-                state: event.target.value,
-                available: '',
-                open: event.target.value === 'available' ? '1' : (params.get('open') ?? ''),
-              })
-            }
-          >
-            <option value="any">Any status</option>
-            {Object.entries(machineStateLabels).map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Button onClick={() => setAdvanced(!advanced)} aria-expanded={advanced} className="more-filters">
-          <SlidersHorizontal size={17} aria-hidden="true" />
-          {advanced ? 'Hide filters' : 'More filters'}
+    <Panel className="browse-controls">
+      <div className="browse-search-row">
+        <BrowseSearch
+          label={shopSelect ? 'Search machines' : 'Search laundromats'}
+          placeholder={shopSelect ? 'Machine, shop or area' : 'Shop name or area'}
+          value={filters.query ?? ''}
+          onChange={(query) => update({ q: query })}
+        />
+        <Button onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls={filtersId}>
+          <SlidersHorizontal size={17} aria-hidden="true" /> Filters
         </Button>
       </div>
-      <div className="filter-quick">
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={Boolean(filters.openOnly)}
-            onChange={(event) => update({ open: event.target.checked ? '1' : '' })}
-          />
-          Open now
-        </label>
-        {!shopSelect && (
+      {!expanded && activeFilters.length > 0 && (
+        <div className="split">
+          <p className="browse-filter-summary">{activeFilters.join(' · ')}</p>
+          <Button variant="ghost" onClick={clearFilters}>Clear filters</Button>
+        </div>
+      )}
+      <div id={filtersId} className="browse-filter-options" hidden={!expanded}>
+        <div className="filter-fields">
+          <Field label="Machine type">
+            <select value={filters.type} onChange={(event) => update({ type: event.target.value })}>
+              <option value="any">All machines</option>
+              <option value="washer">Washer</option>
+              <option value="dryer">Dryer</option>
+            </select>
+          </Field>
+          <Field label="Minimum capacity">
+            <select
+              value={filters.minKg || '0'}
+              onChange={(event) =>
+                update({ capacity: event.target.value === '0' ? '' : event.target.value, minKg: '' })
+              }
+            >
+              <option value="0">Any capacity</option>
+              {[8, 10, 12, 16].map((kg) => (
+                <option key={kg} value={kg}>
+                  {kg} kg or more
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Machine status">
+            <select
+              value={filters.state}
+              onChange={(event) =>
+                update({
+                  state: event.target.value,
+                  available: '',
+                  open: event.target.value === 'available' ? '1' : (params.get('open') ?? ''),
+                })
+              }
+            >
+              <option value="any">Any status</option>
+              {Object.entries(machineStateLabels).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div className="filter-quick">
           <label className="check-row">
             <input
               type="checkbox"
-              checked={Boolean(filters.savedOnly)}
-              onChange={(event) => update({ saved: event.target.checked ? '1' : '' })}
+              checked={Boolean(filters.openOnly)}
+              onChange={(event) => update({ open: event.target.checked ? '1' : '' })}
             />
-            Saved shops
+            Open now
           </label>
-        )}
-        {params.size > 0 && (
-          <Button
-            variant="ghost"
-            onClick={() =>
-              update(
-                Object.fromEntries(
-                  [...params.keys()].filter((key) => key !== 'view').map((key) => [key, '']),
-                ),
-              )
-            }
-          >
-            Clear filters
-          </Button>
-        )}
-      </div>
-      {!advanced && extraFilters.length > 0 && (
-        <p className="muted">Also filtering by {extraFilters.join(', ')}</p>
-      )}
-      {advanced && (
+          {!shopSelect && (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={Boolean(filters.savedOnly)}
+                onChange={(event) => update({ saved: event.target.checked ? '1' : '' })}
+              />
+              Saved shops
+            </label>
+          )}
+          {activeFilters.length > 0 && <Button variant="ghost" onClick={clearFilters}>Clear filters</Button>}
+        </div>
         <div className="filter-advanced form-grid">
           <Field label={shopSelect ? 'Laundromat' : 'Neighbourhood'}>
             <select
@@ -816,7 +816,7 @@ function FilterBar({
             Offers staffed drop-off
           </label>
         </div>
-      )}
+      </div>
     </Panel>
   )
 }
@@ -826,7 +826,7 @@ function useFilters() {
   const update: UpdateFilters = (updates) => {
     const next = new URLSearchParams(params)
     for (const [key, value] of Object.entries(updates)) {
-      if (value && value !== 'any') next.set(key, value)
+      if (value && (key === 'q' || value !== 'any')) next.set(key, value)
       else next.delete(key)
     }
     setParams(next, { replace: true })

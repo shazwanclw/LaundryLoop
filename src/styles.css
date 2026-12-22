@@ -177,6 +177,40 @@ textarea { resize: vertical; }
 .role-customer .page-heading h1 { font-size: clamp(1.65rem, 3vw, 2.1rem); }
 .role-customer .page-heading p { margin-top: 5px; }
 .role-customer .app-main .button { min-height: 44px; }
+.browse-controls { display: grid; gap: 12px; }
+.browse-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.browse-search {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+  padding-inline: 12px 4px;
+  border: 1px solid #a7b8cf;
+  border-radius: 9px;
+  color: var(--muted);
+  background: white;
+}
+.browse-search > svg { flex: none; }
+.browse-search input[type='search'] {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 1rem;
+}
+.browse-search input::-webkit-search-cancel-button { appearance: none; }
+.browse-search:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; }
+.browse-search .button { flex: none; min-width: 44px; padding: 0; }
+.browse-filter-options:not([hidden]) { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.browse-filter-summary { color: var(--muted); font-size: .84rem; }
 .app-main:focus { outline: none; }
 .workspace-footer { display: flex; gap: 16px; justify-content: space-between; padding: 12px clamp(17px,2.35vw,36px) 20px; font-size: .78rem; color: #586b87; }
 .workspace-footer span:first-child { font-weight: 760; }

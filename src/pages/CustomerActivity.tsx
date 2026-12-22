@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Clock3,
   MapPin,
+  SlidersHorizontal,
   Ticket,
   Users,
   WashingMachine,
@@ -56,6 +57,7 @@ import { useWorkspace } from '../store'
 import {
   ActionLink,
   Badge,
+  BrowseSearch,
   Button,
   Dialog,
   EmptyState,
@@ -746,6 +748,11 @@ function CounterCard({ shop, activeTicket }: { shop: Shop; activeTicket?: QueueT
 
 export function DropOffServices() {
   const ws = useWorkspace((state) => state.ws)
+  const [params, setParams] = useSearchParams()
+  const query = params.get('q') ?? ''
+  const searchWords = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const filtersId = useId()
   const [onlyOpen, setOnlyOpen] = useState(false)
   const [service, setService] = useState('')
   const [sort, setSort] = useState('wait')
@@ -764,6 +771,7 @@ export function DropOffServices() {
   const shown = counters
     .filter(
       ({ shop, info }) =>
+        searchWords.every((word) => (shop.name + ' ' + shop.area + ' ' + shop.location).toLowerCase().includes(word)) &&
         (!onlyOpen || info.status === 'open') &&
         (!service || shop.counter?.services.some((item) => item.name === service)),
     )
@@ -773,6 +781,20 @@ export function DropOffServices() {
         : (a.info.etaMinutes ?? Infinity) - (b.info.etaMinutes ?? Infinity) ||
           a.shop.distanceKm - b.shop.distanceKm,
     )
+
+  function updateSearch(value: string) {
+    setParams((current) => {
+      const next = new URLSearchParams(current)
+      if (value) next.set('q', value)
+      else next.delete('q')
+      return next
+    }, { replace: true })
+  }
+
+  function resetFilters() {
+    setOnlyOpen(false)
+    setService('')
+  }
 
   return (
     <div className="activity-page">
@@ -785,68 +807,59 @@ export function DropOffServices() {
           </ActionLink>
         }
       />
-      <div className="activity-stat-grid">
-        <Panel className="activity-stat">
-          <span className="activity-icon">
-            <Users size={20} aria-hidden="true" />
-          </span>
-          <div>
-            <span>Open counters</span>
-            <strong>
-              {open.length} <small>of {counters.length}</small>
-            </strong>
-          </div>
-        </Panel>
-        <Panel className="activity-stat">
-          <span className="activity-icon">
-            <Clock3 size={20} aria-hidden="true" />
-          </span>
-          <div>
-            <span>Average estimated wait</span>
-            <strong>{approximateWait(average)}</strong>
-          </div>
-        </Panel>
-        <Panel className="activity-stat">
-          <span className="activity-icon">
-            <Ticket size={20} aria-hidden="true" />
-          </span>
-          <div>
-            <span>My active ticket</span>
-            {active ? (
-              <Link to={`${MY_QUEUE}?ticket=${encodeURIComponent(active.id)}`} className="activity-stat-link">
-                {active.id} <ChevronRight size={16} />
-              </Link>
-            ) : (
-              <strong>None</strong>
-            )}
-          </div>
-        </Panel>
-      </div>
-      <Panel className="activity-filter-panel">
-        <div className="activity-filter-bar">
-          <label className="activity-open-filter">
-            <input type="checkbox" checked={onlyOpen} onChange={(event) => setOnlyOpen(event.target.checked)} />{' '}
-            Accepting tickets
-          </label>
-          <Field label="Service">
-            <select value={service} onChange={(event) => setService(event.target.value)}>
-              <option value="">All services</option>
-              {options.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Sort by">
-            <select value={sort} onChange={(event) => setSort(event.target.value)}>
-              <option value="wait">Shortest wait</option>
-              <option value="distance">Nearest</option>
-            </select>
-          </Field>
+      <Panel className="browse-controls">
+        <div className="browse-search-row">
+          <BrowseSearch
+            label="Search drop-off counters"
+            placeholder="Shop name or area"
+            value={query}
+            onChange={updateSearch}
+          />
+          <Button onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen} aria-controls={filtersId}>
+            <SlidersHorizontal size={17} aria-hidden="true" /> Filters
+          </Button>
         </div>
-        <span className="activity-caption" role="status">
-          {shown.length} {shown.length === 1 ? 'counter' : 'counters'}
-        </span>
+        {!filtersOpen && (onlyOpen || service) && (
+          <div className="split">
+            <p className="browse-filter-summary">{[onlyOpen && 'Accepting tickets', service].filter(Boolean).join(' · ')}</p>
+            <Button variant="ghost" onClick={resetFilters}>Clear filters</Button>
+          </div>
+        )}
+        <div id={filtersId} className="browse-filter-options" hidden={!filtersOpen}>
+          <div className="activity-filter-bar">
+            <label className="activity-open-filter">
+              <input type="checkbox" checked={onlyOpen} onChange={(event) => setOnlyOpen(event.target.checked)} />{' '}
+              Accepting tickets
+            </label>
+            <Field label="Service">
+              <select value={service} onChange={(event) => setService(event.target.value)}>
+                <option value="">All services</option>
+                {options.map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+            </Field>
+            {(onlyOpen || service) && <Button variant="ghost" onClick={resetFilters}>Clear filters</Button>}
+          </div>
+        </div>
       </Panel>
+      <div className="dropoff-browse-results split">
+        <div>
+          <p role="status"><strong>{shown.length}</strong> {shown.length === 1 ? 'counter' : 'counters'}</p>
+          <p className="browse-filter-summary">
+            {open.length} open of {counters.length} · Average wait {approximateWait(average)}
+          </p>
+          {active && (
+            <Link to={`${MY_QUEUE}?ticket=${encodeURIComponent(active.id)}`} className="text-link">
+              Active ticket {active.id} <ChevronRight size={16} aria-hidden="true" />
+            </Link>
+          )}
+        </div>
+        <select aria-label="Sort drop-off counters" value={sort} onChange={(event) => setSort(event.target.value)}>
+          <option value="wait">Shortest wait</option>
+          <option value="distance">Nearest</option>
+        </select>
+      </div>
       {shown.length ? (
         <div className="activity-card-grid">
           {shown.map(({ shop }) => (
@@ -856,16 +869,16 @@ export function DropOffServices() {
       ) : (
         <EmptyState
           title="No counters match"
-          description="Try another service or include counters that are currently closed."
+          description="Try a different shop name or area, or change your filters."
           action={
             <Button
               type="button"
               onClick={() => {
-                setOnlyOpen(false)
-                setService('')
+                resetFilters()
+                updateSearch('')
               }}
             >
-              Clear filters
+              Show all counters
             </Button>
           }
         />
