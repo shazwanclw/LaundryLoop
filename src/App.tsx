@@ -65,7 +65,6 @@ const OperatorOrders = lazyPage(operator, 'OperatorOrders')
 const OperatorOverview = lazyPage(operator, 'OperatorOverview')
 const OperatorQueues = lazyPage(operator, 'OperatorQueues')
 const OperatorSettings = lazyPage(operator, 'OperatorSettings')
-const CustomerUsage = lazyPage(analytics, 'CustomerUsage')
 const OperatorAnalytics = lazyPage(analytics, 'OperatorAnalytics')
 
 interface NavItem {
@@ -100,7 +99,6 @@ const menus: Record<Role, { label: string; items: NavItem[] }[]> = {
         { label: 'Home', route: 'overview', icon: House },
         { label: 'Find laundry', route: 'explore', also: ['machines', 'laundromats', 'compare'], icon: Compass },
         { label: 'Drop-off', route: 'drop-off', icon: Store },
-        { label: 'Busy hours', route: 'usage', icon: ChartNoAxesCombined },
       ],
     },
     {
@@ -117,15 +115,15 @@ const menus: Record<Role, { label: string; items: NavItem[] }[]> = {
         { label: 'Overview', route: 'overview', icon: House },
         { label: 'Machines', route: 'machines', icon: WashingMachine },
         { label: 'Maintenance', route: 'maintenance', icon: Wrench },
-        { label: 'Queue Management', route: 'queues', icon: ListOrdered },
-        { label: 'Usage Analytics', route: 'analytics', icon: ChartNoAxesCombined },
+        { label: 'Counter queue', route: 'queues', icon: ListOrdered },
+        { label: 'Drop-off orders', route: 'drop-off-orders', icon: PackageCheck },
+        { label: 'Usage analytics', route: 'analytics', icon: ChartNoAxesCombined },
       ],
     },
     {
       label: 'Your business',
       items: [
         { label: 'Branches', route: 'branches', icon: Building2 },
-        { label: 'Drop-Off Orders', route: 'drop-off-orders', icon: PackageCheck },
         { label: 'Integrations', route: 'integrations', icon: Wifi },
       ],
     },
@@ -167,7 +165,7 @@ function NavItems({ role, onNavigate }: { role: Role; onNavigate?: () => void })
     <>
       {menus[role].map((section) => (
         <div className="nav-section" key={section.label}>
-          <p className="nav-section-title">{section.label}</p>
+          {role !== 'customer' && <p className="nav-section-title">{section.label}</p>}
           {section.items.map((item) => {
             const { icon: Icon, label, route } = item
             const filters =
@@ -373,6 +371,13 @@ function CustomerSettings() {
   )
 }
 
+function LegacyBusyHours() {
+  const { search } = useLocation()
+  const requestedShop = new URLSearchParams(search).get('shop')
+  const shop = useWorkspace((state) => state.ws.shops[requestedShop ?? 'loop-lagoon'])
+  return <Navigate replace to={shop ? '/customer/laundromats/' + shop.id : '/customer/explore'} />
+}
+
 function AppRoutes({ role }: { role: Role }) {
   return (
     <Routes>
@@ -389,7 +394,7 @@ function AppRoutes({ role }: { role: Role }) {
       <Route path="/customer/drop-off" element={<DropOffServices />} />
       <Route path="/customer/drop-off/:shopId" element={<DropOffDetail />} />
       <Route path="/customer/my-queue" element={<MyQueue />} />
-      <Route path="/customer/usage" element={<CustomerUsage />} />
+      <Route path="/customer/usage" element={<LegacyBusyHours />} />
       <Route path="/customer/reports/new" element={<NewReport />} />
       <Route path="/customer/reports/:id?" element={<Reports />} />
       <Route path="/customer/settings" element={<CustomerSettings />} />

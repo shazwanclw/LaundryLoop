@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Activity, CalendarClock, ChartNoAxesColumnIncreasing, CircleAlert, Clock3, Download, WashingMachine, Wrench } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { analyticsDate, analyticsDayStart, buildUsageAnalytics, earliestHistoryDate, hourLabel } from '../domain/analytics'
 import type { UsageAnalytics } from '../domain/analytics'
@@ -245,63 +245,5 @@ export function OperatorAnalytics() {
         <p>Utilization divides running minutes by monitored minutes during self-service hours. Coverage divides monitored minutes by scheduled minutes. Downtime comes from documented maintenance restrictions during scheduled hours. Mean time to resolve uses cases resolved in the selected period. Data is simulated.</p>
       </details>
     </>}
-  </div>
-}
-
-export function CustomerUsage() {
-  const ws = useWorkspace((state) => state.ws)
-  const [params, setParams] = useSearchParams()
-  const shops = Object.values(ws.shops).sort((a, b) => a.distanceKm - b.distanceKm)
-  const [comparisonId, setComparisonId] = useState('')
-  const [weekday, setWeekday] = useState(new Date(ws.now + 8 * 3_600_000).getUTCDay())
-  const [machineType, setMachineType] = useState<TypeFilter>('all')
-  const shop = ws.shops[params.get('shop') ?? ''] ?? shops[0]
-  const comparisonShop = comparisonId && comparisonId !== shop?.id ? ws.shops[comparisonId] : undefined
-  const historicEnd = analyticsDate(ws.now)
-  const usage = useMemo(() => buildUsageAnalytics(ws, {
-    shopIds: shop ? [shop.id] : [], from: earliestHistoryDate, to: historicEnd, historicalOnly: true, machineType, weekday,
-  }), [ws, shop, historicEnd, machineType, weekday])
-  const comparison = useMemo(() => comparisonShop ? buildUsageAnalytics(ws, {
-    shopIds: [comparisonShop.id], from: earliestHistoryDate, to: historicEnd, historicalOnly: true, machineType, weekday,
-  }) : undefined, [ws, comparisonShop, historicEnd, machineType, weekday])
-  const weekly = useMemo(() => buildUsageAnalytics(ws, {
-    shopIds: shop ? [shop.id] : [], from: earliestHistoryDate, to: historicEnd, historicalOnly: true, machineType,
-  }), [ws, shop, historicEnd, machineType])
-  const quiet = usage.byHour.filter((record) => record.utilization !== null).sort((a, b) => a.utilization! - b.utilization! || a.hour - b.hour).slice(0, 3)
-  const points = usage.byHour.map((row, index) => ({ label: row.label, usage: row.utilization, comparison: comparison?.byHour[index]?.utilization }))
-
-  return <div className="stack analytics-page">
-    <PageHeader title="Busy hours" description="Use typical demand to choose a quieter time to visit." actions={<ActionLink to="/customer/explore?available=1">Check current availability</ActionLink>} />
-    <Panel className="analytics-filters customer-analytics-filters">
-      <div className="analytics-filter-grid">
-        <Field label="Laundromat"><select value={shop?.id ?? ''} onChange={(event) => setParams({ shop: event.currentTarget.value })}>
-          {shops.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-        </select></Field>
-        <Field label="Compare with"><select value={comparisonShop?.id ?? ''} onChange={(event) => setComparisonId(event.currentTarget.value)}>
-          <option value="">No comparison</option>
-          {shops.filter((option) => option.id !== shop?.id).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-        </select></Field>
-        <Field label="Day of week"><select value={weekday} onChange={(event) => setWeekday(Number(event.currentTarget.value))}>
-          {weekdaysInOrder.map((index) => <option key={index} value={index}>{weekdayNames[index]}</option>)}
-        </select></Field>
-        <MachineTypeFilter machineType={machineType} change={setMachineType} />
-      </div>
-    </Panel>
-    <div className="analytics-primary-charts customer-demand">
-      <Panel className="analytics-chart-panel">
-        <SectionHeading title="Typical demand by hour" description="Based on simulated historical visits. Check current availability before leaving." />
-        {usage.summary.monitoredMinutes > 0 ? <DemandChart data={points} series={shop.name} comparisonName={comparisonShop?.name} />
-          : <EmptyState icon={<ChartNoAxesColumnIncreasing />} title="No history for this selection" description="Try another laundromat, day or machine type." />}
-        {comparison && !comparison.summary.monitoredMinutes && <p className="muted">{comparisonShop?.name} has no recorded history for these filters.</p>}
-      </Panel>
-      <Panel className="analytics-quiet-panel">
-        <div className="analytics-quiet-icon"><Clock3 size={24} aria-hidden="true" /></div>
-        <SectionHeading title="Typically quieter" description={`${weekdayNames[weekday]} · ${shop?.name ?? 'Selected laundromat'}`} />
-        {quiet.length ? <ul className="analytics-quiet-list">{quiet.map((row) => <li key={row.hour}><strong>{row.label}</strong><span>{row.utilization}% utilized</span></li>)}</ul>
-          : <p>Historical demand is unavailable for this selection.</p>}
-        {shop && <ActionLink to={`/customer/laundromats/${shop.id}`} variant="secondary">View current machines</ActionLink>}
-      </Panel>
-    </div>
-    <UsageHeatmap data={weekly.byWeekday} />
   </div>
 }

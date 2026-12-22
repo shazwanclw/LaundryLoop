@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react'
-import { Activity, Cable, ListOrdered, WashingMachine, Wrench } from 'lucide-react'
+import { Cable, ListOrdered, WashingMachine, Wrench } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import {
   getHoursInfo,
@@ -9,7 +9,7 @@ import {
   shopMachines,
 } from '../../domain/selectors'
 import type { Shop, Workspace } from '../../domain/types'
-import { ActionLink, Badge, PageHeader, Panel, SectionHeading } from '../../ui'
+import { Badge, PageHeader, Panel, SectionHeading } from '../../ui'
 import {
   priorityRank,
   stateOrder,
@@ -70,13 +70,23 @@ function BranchRows({ ws, branches }: { ws: Workspace; branches: Shop[] }) {
               <Badge tone={hours.open ? 'green' : 'neutral'}>
                 {hours.open ? 'Open' : 'Closed'}
               </Badge>
-              {!online && <Badge tone="amber">Feed offline</Badge>}
+              {!online && <Badge tone="amber">Check machine connection</Badge>}
             </div>
           </li>
         )
       })}
     </ul>
   )
+}
+
+const nextStep = {
+  pending: 'Review report',
+  investigating: 'Continue investigation',
+  progress: 'Check repair progress',
+  verification: 'Verify repair',
+  resolved: 'View repair',
+  duplicate: 'View linked case',
+  unconfirmed: 'View report',
 }
 
 export function OperatorOverview() {
@@ -100,13 +110,9 @@ export function OperatorOverview() {
       <PageHeader
         title="Operations overview"
         eyebrow={ws.owners[ownerId]?.name}
-        description="Monitor machines, maintenance and staffed counters across your branches."
-        actions={
-          <ActionLink to="/operator/analytics" variant="secondary">
-            <Activity size={17} />
-            Usage analytics
-          </ActionLink>
-        }
+        description={urgent
+          ? urgent + (urgent === 1 ? ' urgent maintenance case needs attention.' : ' urgent maintenance cases need attention.')
+          : 'Check repairs and counter queues across your branches.'}
       />
       <div className="op-metrics">
         <MetricLink
@@ -132,7 +138,7 @@ export function OperatorOverview() {
         />
         <MetricLink
           to="/operator/integrations"
-          label="Offline feeds"
+          label="Branches offline"
           value={offline.length}
           hint={`${branches.length - offline.length} connected`}
           icon={<Cable size={19} />}
@@ -153,7 +159,7 @@ export function OperatorOverview() {
               {openCases.slice(0, 4).map((entry) => (
                 <li key={entry.id}>
                   <Link className="op-list-link" to={caseHref(entry.id)}>
-                    <strong>{entry.category}</strong>
+                    <strong>{nextStep[entry.status]} &middot; {entry.category}</strong>
                     <span>
                       {ws.shops[entry.shopId]?.name} · {ws.machines[entry.machineId]?.label} ·{' '}
                       {entry.id}
@@ -174,7 +180,7 @@ export function OperatorOverview() {
             </ul>
           ) : (
             <p className="op-panel-empty">
-              There are no open cases or feed interruptions in this scope.
+              All branches are connected and there are no open repairs.
             </p>
           )}
         </Panel>

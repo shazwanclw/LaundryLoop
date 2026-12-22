@@ -25,6 +25,13 @@ test('small screens fit the workspace and keep the demo data label visible', asy
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/customer/overview')
     await page.evaluate(() => document.fonts.ready)
+    const photo = page.locator('.hero-photo')
+    await expect(photo).toBeVisible()
+    await expect.poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1536)
+    const photoBounds = (await photo.boundingBox())!
+    const searchBounds = (await page.getByRole('search').boundingBox())!
+    expect(photoBounds.width / photoBounds.height).toBeCloseTo(1.5, 1)
+    expect(photoBounds.y).toBeGreaterThan(searchBounds.y + searchBounds.height)
     await expect(page.getByText('Demo data', { exact: true }).filter({ visible: true })).toBeVisible()
     const headerFits = await page.evaluate(() => {
       const brand = document.querySelector('.mobile-wordmark')!.getBoundingClientRect()
@@ -43,4 +50,29 @@ test('small screens fit the workspace and keep the demo data label visible', asy
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
   }
+})
+
+test('a customer can inspect matching washers and then see every machine at the shop', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/customer/overview')
+  await page.getByRole('link', { name: '12 kg and up' }).click()
+  await page.getByRole('link', { name: 'View machines' }).first().click()
+  await expect(page.getByLabel('Machine type', { exact: true })).toHaveValue('washer')
+  await expect(page.getByLabel('Minimum capacity')).toHaveValue('12')
+  await expect(page.getByLabel('Machine status')).toHaveValue('available')
+  await page.getByRole('button', { name: 'Show all machines' }).click()
+  await expect(page.getByLabel('Machine type', { exact: true })).toHaveValue('any')
+  await expect(page.getByLabel('Minimum capacity')).toHaveValue('0')
+  await expect(page.getByLabel('Machine status')).toHaveValue('any')
+})
+
+test('nearby shops show the same quieter hour as their all-days chart', async ({ page }) => {
+  await page.goto('/customer/overview')
+  const shop = page.locator('.nearby-grid article').first()
+  const hint = shop.getByText(/Usually quieter/)
+  await expect(hint).toBeVisible()
+  const time = await hint.locator('strong').innerText()
+  await shop.getByRole('link', { name: 'View shop' }).click()
+  await expect(page.getByRole('heading', { name: 'Typical busy hours' })).toBeVisible()
+  await expect(page.getByText(/Usually quieter/)).toContainText(time)
 })

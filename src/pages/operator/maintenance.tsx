@@ -153,7 +153,7 @@ function CaseActionDialog({
       : action === 'fail'
         ? 'The case will return to In Progress. Any existing restriction stays in place.'
         : action === 'pass'
-          ? 'Log your confirmation that the repair passed. Any restriction from this case is released; current status follows telemetry and other active restrictions.'
+          ? 'Confirm that the machine passed its checks. This clears the hold for this repair. Other faults or missing updates may still keep it unavailable.'
           : undefined
 
   function submit(event: FormEvent<HTMLFormElement>) {

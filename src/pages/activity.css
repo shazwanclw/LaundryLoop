@@ -61,7 +61,7 @@
   overflow: clip;
   border-radius: 1rem;
   color: #1752d5;
-  background: linear-gradient(148deg, #e9f1ff, #d8e7fc);
+  background: #f1f5fc;
 }
 
 .activity-machine-orbit {
@@ -71,7 +71,6 @@
   block-size: 9.3rem;
   border: 1px solid #a6c5fa;
   border-radius: 50%;
-  box-shadow: 0 0 0 1.3rem #e9f1ffa8, 0 0 0 1.4rem #aecbfa99, 0 0 0 2.6rem #e9f1ff70;
 }
 
 .activity-machine-illustration svg { stroke-width: 1.38; }
@@ -85,7 +84,7 @@
 .activity-awaiting { font-size: 1.04rem; color: var(--activity-ink); }
 .activity-progress { display: block; width: 100%; height: 0.45rem; margin-top: 0.45rem; border: 0; border-radius: 2rem; overflow: clip; appearance: none; background: #e3eaf7; color: var(--activity-blue); }
 .activity-progress::-webkit-progress-bar { background: #e3eaf7; }
-.activity-progress::-webkit-progress-value { background: linear-gradient(90deg, #326df4, #1854e9); border-radius: 2rem; }
+.activity-progress::-webkit-progress-value { background: var(--activity-blue); border-radius: 2rem; }
 .activity-progress::-moz-progress-bar { background: var(--activity-blue); border-radius: 2rem; }
 
 .activity-facts, .activity-counter-stats { display: flex; align-items: start; flex-wrap: wrap; gap: 0.75rem 1.1rem; width: 100%; }

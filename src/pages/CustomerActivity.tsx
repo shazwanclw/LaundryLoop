@@ -76,13 +76,13 @@ const ONE_MINUTE = 60_000
 
 const statusDescriptions: Record<MachineState, string> = {
   available:
-    'Readiness was confirmed by the machine feed. You can start a wash at the shop while it remains free.',
+    'This machine is free now. Start it at the shop.',
   'in-use':
     'A cycle is running. Link your own session with its receipt code, or follow availability for a later visit.',
   'cycle-finished': 'The cycle has finished. This machine will show as available once readiness is confirmed.',
   'out-of-service': 'This machine is out of service. Check nearby alternatives.',
   unknown:
-    'The feed could not confirm this machine’s current state. Check the last update or look for a confirmed alternative.',
+    'We cannot check this machine right now. Check the last update or choose another machine.',
 }
 
 function reportHref(machine: Machine) {
@@ -550,7 +550,7 @@ export function MyLaundry() {
     <div className="activity-page">
       <PageHeader
         title="My Laundry"
-        description="Your cycles, drop-off tickets and reports in one place."
+        description="Track a wash, check a drop-off or follow a repair."
         actions={
           <ActionLink to="/customer/machines" variant="secondary">
             Find a machine
@@ -570,7 +570,7 @@ export function MyLaundry() {
         <EmptyState
           icon={<WashingMachine />}
           title="No active laundry sessions"
-          description="Open a running machine to link your receipt code or set a reminder."
+          description="Select your machine at the shop, then enter your receipt code or set a reminder."
           action={<ActionLink to="/customer/machines">Browse machines</ActionLink>}
         />
       )}
@@ -623,7 +623,7 @@ export function MyLaundry() {
       {stop && (
         <Dialog
           title="Stop tracking this session?"
-          description="This ends your timer and its alert. Machine status continues to come from the shop’s feed."
+          description="This stops your reminder without affecting the machine."
           onClose={() => setStop(undefined)}
         >
           <div className="activity-form-actions">
@@ -778,7 +778,7 @@ export function DropOffServices() {
     <div className="activity-page">
       <PageHeader
         title="Drop-Off Services"
-        description="Find a staffed counter and join the line to hand over your laundry."
+        description="Choose a shop and join the queue to leave your laundry with staff."
         actions={
           <ActionLink to={MY_QUEUE} variant="secondary">
             <Ticket size={16} /> My queue
@@ -1224,7 +1224,7 @@ function TicketCard({ ticket, onCancel }: { ticket: QueueTicket; onCancel: () =>
             <BellRing size={18} aria-hidden="true" />
             {ticket.status === 'called'
               ? 'It’s your turn. Show this ticket to the counter staff.'
-              : 'Staff are recording your handover.'}
+              : 'Staff are registering your laundry.'}
           </p>
         )}
         {info.status === 'closed' || info.status === 'cutoff' ? (
@@ -1294,7 +1294,7 @@ export function MyQueue() {
     <div className="activity-page">
       <PageHeader
         title="My Laundry"
-        description="Your cycles, drop-off tickets and reports in one place."
+        description="Track a wash, check a drop-off or follow a repair."
         actions={!active && hasHistory && (
           <ActionLink to={DROP_OFF} variant="secondary">
             Browse counters
@@ -1867,7 +1867,7 @@ export function Reports() {
     <div className="activity-page">
       <PageHeader
         title="My Laundry"
-        description="Your cycles, drop-off tickets and reports in one place."
+        description="Track a wash, check a drop-off or follow a repair."
         actions={
           <ActionLink to={`${REPORTS}/new`} variant="primary">
             <CircleAlert size={17} /> Report an issue
