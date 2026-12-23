@@ -22,7 +22,7 @@ test('a customer can correct the receipt code and enable a session alert', async
   await page.reload()
   await expect(alerts).toBeChecked()
 
-  await page.goto(`/admin/demo?shop=${branch}&machine=${machine}`)
+  await page.goto(`/admin/controls?shop=${branch}&machine=${machine}`)
   await page.getByRole('button', { name: 'Finish cycle', exact: true }).click()
   await page.goto('/customer/notifications')
   const completion = page.getByRole('link', { name: /Washer 02 · Cycle complete/ })
@@ -56,7 +56,7 @@ test('an estimated reminder can end while the machine remains in use', async ({ 
   await page.getByRole('button', { name: 'Set reminder', exact: true }).click()
   await expect(page.getByText('Estimated reminder', { exact: true })).toBeVisible()
 
-  await page.goto('/admin/demo')
+  await page.goto('/admin/controls')
   await page.getByLabel('Minutes to advance').fill('1')
   await page.getByRole('button', { name: 'Advance time', exact: true }).click()
   await page.goto('/customer/notifications')
@@ -80,7 +80,7 @@ test('a confirmed drop-off ticket is visible after reload and can be cancelled',
 })
 
 test('a customer cannot join after staffed hours, even from a saved join link', async ({ page }) => {
-  await page.goto('/admin/demo')
+  await page.goto('/admin/controls')
   await page.getByRole('button', { name: 'After hours', exact: true }).click()
   await page.goto(`/customer/drop-off/${branch}?join=1`)
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Next opening')

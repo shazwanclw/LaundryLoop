@@ -53,7 +53,7 @@ function track(
       'Verified tracking requires a running cycle from a supported feed. You can set an estimated reminder.',
     )
   if (command.code.trim().toUpperCase() !== cycle.code)
-    return rejected('That code doesn’t match the current cycle. Check the code on your demo receipt.')
+    return rejected('That code doesn’t match the current cycle. Check the code on your receipt.')
   const earlier = Object.values(ws.tracking).find(
     (item) => item.cycleId === cycle.id && item.stoppedAt === undefined,
   )
@@ -216,7 +216,7 @@ function mutate(ws: Workspace, command: Command, ownerId: string): Result {
     case 'save-preferences': {
       const name = command.preferences.displayName.trim()
       if (!name || name.length > 35)
-        return rejected('Use a fictional display name from 1 to 35 characters.')
+        return rejected('Use a display name from 1 to 35 characters.')
       ws.preferences = { ...command.preferences, displayName: name }
       return accepted()
     }

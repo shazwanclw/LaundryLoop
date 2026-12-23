@@ -67,7 +67,7 @@ export function createTeamSync<State>(
       }
       show('saved')
     } catch {
-      show('error', 'Supabase hasn’t confirmed this save. Keep this tab open and retry the save.')
+      show('error', 'Your last change hasn’t been saved. Keep this tab open and try again.')
     } finally {
       saving = false
     }
@@ -85,7 +85,7 @@ export function createTeamSync<State>(
       else if (view.phase === 'offline') show('saved')
     } catch {
       if (!saving && !attempt && queued === undefined)
-        show('offline', 'Supabase is unreachable. This tab is showing the last loaded demo.')
+        show('offline', 'You’re offline. This tab is showing the last loaded information.')
     } finally {
       reading = false
     }

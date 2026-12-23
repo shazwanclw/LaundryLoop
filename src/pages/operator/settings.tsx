@@ -154,7 +154,7 @@ function HoursForm({ shop, staffed }: { shop: Shop & { counter: Counter }; staff
       <Panel className="op-panel op-hours-panel">
         <SectionHeading
           title="Counter schedule"
-          description={`Malaysia time · Demo clock ${fmtDate(ws.now)}, ${fmtTime(ws.now)}`}
+          description={`Malaysia time · Now ${fmtDate(ws.now)}, ${fmtTime(ws.now)}`}
           action={<StaffedBranchPicker shops={staffed} selected={shop} />}
         />
         <form className="stack op-form" onSubmit={submit} onChange={() => setSaved(false)}>

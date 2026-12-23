@@ -5,10 +5,13 @@ import { Link } from 'react-router-dom'
 import { machineStateLabels } from './domain/selectors'
 import type { MachineState } from './domain/types'
 
-type Tone = 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'violet'
+type Tone = 'neutral' | 'gold' | 'green' | 'amber' | 'red' | 'violet'
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
 
 export const compactNavigation = '(max-width: 1023px), (max-width: 1100px) and (orientation: portrait)'
+
+/** Phones get their own layout. Keep this in step with the breakpoint in mobile.css. */
+export const phoneLayout = '(max-width: 700px)'
 
 export function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
@@ -226,7 +229,7 @@ export function Badge({
 
 const machineBadges = {
   available: { tone: 'green', icon: CircleCheck },
-  'in-use': { tone: 'blue', icon: Clock3 },
+  'in-use': { tone: 'gold', icon: Clock3 },
   'cycle-finished': { tone: 'amber', icon: Check },
   'out-of-service': { tone: 'red', icon: CircleAlert },
   unknown: { tone: 'neutral', icon: HelpCircle },
@@ -290,11 +293,13 @@ export function Dialog({
   description,
   children,
   onClose,
+  className = '',
 }: {
   title: string
   description?: string
   children: ReactNode
   onClose: () => void
+  className?: string
 }) {
   const element = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -311,7 +316,7 @@ export function Dialog({
 
   return (
     <dialog
-      className="dialog"
+      className={`dialog ${className}`}
       ref={element}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
@@ -338,5 +343,41 @@ export function Dialog({
         {children}
       </div>
     </dialog>
+  )
+}
+
+/** Filter options: an inline block on larger screens and a bottom sheet on phones. */
+export function FilterOptions({
+  id,
+  open,
+  onClose,
+  action,
+  children,
+}: {
+  id: string
+  open: boolean
+  onClose: () => void
+  action: string
+  children: ReactNode
+}) {
+  const phone = useMediaQuery(phoneLayout)
+  if (!phone)
+    return (
+      <div id={id} className="browse-filter-options" hidden={!open}>
+        {children}
+      </div>
+    )
+  if (!open) return null
+  return (
+    <Dialog title="Filters" className="sheet" onClose={onClose}>
+      <div id={id} className="browse-filter-options">
+        {children}
+      </div>
+      <div className="sheet-action">
+        <Button variant="primary" onClick={onClose}>
+          {action}
+        </Button>
+      </div>
+    </Dialog>
   )
 }

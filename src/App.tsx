@@ -29,9 +29,8 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from
 import { customerActivity } from './domain/activity'
 import { ageLabel, fmtTime, ownedShops, scopedNotifications } from './domain/selectors'
 import type { Category, Role } from './domain/types'
-import { Compare, CustomerOverview, Explore, LiveMachines, ShopDetail } from './pages/Discovery'
+import { Compare, CustomerOverview, Explore, ShopDetail } from './pages/Discovery'
 import { canRunAutomaticClock, useWorkspace } from './store'
-import { localDemo } from './team/mode'
 import { CloudSaveStatus } from './team/CloudPersistence'
 import { ActionLink, Badge, Button, compactNavigation, Dialog, EmptyState, Field, PageHeader, Panel, useMediaQuery } from './ui'
 
@@ -44,7 +43,7 @@ const activity = () => import('./pages/CustomerActivity')
 const operator = () => import('./pages/Operator')
 const analytics = () => import('./pages/Analytics')
 const AdminAlerts = lazyPage(admin, 'AdminAlerts')
-const AdminDemo = lazyPage(admin, 'AdminDemo')
+const AdminControls = lazyPage(admin, 'AdminControls')
 const AdminDirectory = lazyPage(admin, 'AdminDirectory')
 const AdminIntegrations = lazyPage(admin, 'AdminIntegrations')
 const AdminOverview = lazyPage(admin, 'AdminOverview')
@@ -97,7 +96,7 @@ const menus: Record<Role, { label: string; items: NavItem[] }[]> = {
       label: 'Laundry',
       items: [
         { label: 'Home', route: 'overview', icon: House },
-        { label: 'Find laundry', route: 'explore', also: ['machines', 'laundromats', 'compare'], icon: Compass },
+        { label: 'Find laundry', route: 'explore', also: ['laundromats', 'compare'], icon: Compass },
         { label: 'Drop-off', route: 'drop-off', icon: Store },
       ],
     },
@@ -140,8 +139,8 @@ const menus: Record<Role, { label: string; items: NavItem[] }[]> = {
       ],
     },
     {
-      label: 'Presentation',
-      items: [{ label: 'Demo Controls', route: 'demo', icon: SlidersHorizontal }],
+      label: 'System',
+      items: [{ label: 'System Controls', route: 'controls', icon: SlidersHorizontal }],
     },
   ],
 }
@@ -160,7 +159,7 @@ const categoryLabels: Record<Category, string> = {
 
 function NavItems({ role, onNavigate }: { role: Role; onNavigate?: () => void }) {
   const location = useLocation()
-  const carriesDiscoveryFilters = /^\/customer\/(explore|machines)$/.test(location.pathname)
+  const carriesDiscoveryFilters = location.pathname === '/customer/explore'
   return (
     <>
       {menus[role].map((section) => (
@@ -169,7 +168,7 @@ function NavItems({ role, onNavigate }: { role: Role; onNavigate?: () => void })
           {section.items.map((item) => {
             const { icon: Icon, label, route } = item
             const filters =
-              carriesDiscoveryFilters && ['explore', 'machines'].includes(route) ? location.search : ''
+              carriesDiscoveryFilters && route === 'explore' ? location.search : ''
             const current = inSection(location.pathname, role, item)
             return (
               <Link
@@ -261,7 +260,7 @@ function Notifications({ role }: { role: Role }) {
                     <span>{item.body}</span>
                   </span>
                   <span className="notification-meta">
-                    <Badge tone={item.read ? 'neutral' : 'blue'}>
+                    <Badge tone={item.read ? 'neutral' : 'gold'}>
                       {item.read ? categoryLabels[item.category] : 'Unread'}
                     </Badge>
                     <small>{ageLabel(ws.now, item.createdAt)}</small>
@@ -302,8 +301,8 @@ function CustomerSettings() {
             if (result.ok) flash('Preferences saved.')
           }}
         >
-          <h2>Demo profile</h2>
-          <Field label="Display name" hint="Use a fictional name for this prototype.">
+          <h2>Your profile</h2>
+          <Field label="Display name">
             <input
               required
               maxLength={35}
@@ -375,7 +374,13 @@ function LegacyBusyHours() {
   const { search } = useLocation()
   const requestedShop = new URLSearchParams(search).get('shop')
   const shop = useWorkspace((state) => state.ws.shops[requestedShop ?? 'loop-lagoon'])
-  return <Navigate replace to={shop ? '/customer/laundromats/' + shop.id : '/customer/explore'} />
+  return (
+    <Navigate
+      replace
+      to={shop ? '/customer/laundromats/' + shop.id : '/customer/explore'}
+      state={{ tab: 'busy' }}
+    />
+  )
 }
 
 function AppRoutes({ role }: { role: Role }) {
@@ -387,7 +392,7 @@ function AppRoutes({ role }: { role: Role }) {
       <Route path="/customer/explore" element={<Explore />} />
       <Route path="/customer/favourites" element={<Navigate replace to="/customer/explore?saved=1" />} />
       <Route path="/customer/compare" element={<Compare />} />
-      <Route path="/customer/machines" element={<LiveMachines />} />
+      <Route path="/customer/machines" element={<Navigate replace to="/customer/explore" />} />
       <Route path="/customer/laundromats/:shopId" element={<ShopDetail />} />
       <Route path="/customer/laundromats/:shopId/machines/:machineId" element={<CustomerMachine />} />
       <Route path="/customer/my-laundry" element={<MyLaundry />} />
@@ -412,7 +417,8 @@ function AppRoutes({ role }: { role: Role }) {
       <Route path="/admin" element={<Navigate replace to="/admin/overview" />} />
       <Route path="/admin/overview" element={<AdminOverview />} />
       <Route path="/admin/integrations" element={<AdminIntegrations />} />
-      <Route path="/admin/demo" element={<AdminDemo />} />
+      <Route path="/admin/controls" element={<AdminControls />} />
+      <Route path="/admin/demo" element={<Navigate replace to="/admin/controls" />} />
       <Route path="/admin/laundromats" element={<AdminDirectory />} />
       <Route path="/admin/laundromats/new" element={<AdminDirectory />} />
       <Route path="/admin/alerts" element={<AdminAlerts />} />
@@ -447,7 +453,7 @@ function AppRoutes({ role }: { role: Role }) {
 const mobileRoutes: Record<Role, NavItem[]> = {
   customer: [
     { label: 'Home', route: 'overview', icon: House },
-    { label: 'Find', route: 'explore', also: ['machines', 'laundromats', 'compare'], icon: Compass },
+    { label: 'Find', route: 'explore', also: ['laundromats', 'compare'], icon: Compass },
     { label: 'Drop-off', route: 'drop-off', icon: Store },
     { label: 'My Laundry', route: 'my-laundry', also: ['my-queue', 'reports'], icon: WashingMachine },
   ],
@@ -461,7 +467,7 @@ const mobileRoutes: Record<Role, NavItem[]> = {
     { label: 'Home', route: 'overview', icon: House },
     { label: 'Feeds', route: 'integrations', icon: Wifi },
     { label: 'Alerts', route: 'alerts', icon: Bell },
-    { label: 'Demo', route: 'demo', icon: SlidersHorizontal },
+    { label: 'Controls', route: 'controls', icon: SlidersHorizontal },
   ],
 }
 
@@ -571,42 +577,49 @@ export function App() {
             <span className="topbar-path-divider">/</span>
             <span>{pageLabel}</span>
           </div>
+          <button
+            type="button"
+            className="menu-button"
+            aria-label="More navigation"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(true)}
+          >
+            <Menu size={23} aria-hidden="true" />
+          </button>
           <Link className="mobile-wordmark" to={`/${role}/overview`}>
             <img width="32" height="32" src="/laundryloop.svg" alt="" />
             <span>
               Laundry<span>Loop</span>
-              <small>Demo data</small>
+              <small>Bandar Sunway</small>
             </span>
           </Link>
           <div className="topbar-actions">
-            <span className="demo-data">
-              <span aria-hidden="true" />
-              Demo data
-            </span>
             <span className="toolbar-time">
               <Clock3 size={15} aria-hidden="true" />
               {fmtTime(ws.now)} MYT
             </span>
-            <label className="role-control">
-              <span>Demo role</span>
-              <span className="select-icon">
-                <select
-                  aria-label="Demo role"
-                  value={role}
-                  onChange={(event) => {
-                    setMenuOpen(false)
-                    navigate(recent.current[event.target.value as Role])
-                  }}
-                >
-                  {Object.entries(roleLabels).map(([id, label]) => (
-                    <option value={id} key={id}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={14} aria-hidden="true" />
-              </span>
-            </label>
+            {!compact && (
+              <label className="role-control">
+                <span>View as</span>
+                <span className="select-icon">
+                  <select
+                    aria-label="View as"
+                    value={role}
+                    onChange={(event) => {
+                      setMenuOpen(false)
+                      navigate(recent.current[event.target.value as Role])
+                    }}
+                  >
+                    {Object.entries(roleLabels).map(([id, label]) => (
+                      <option value={id} key={id}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} aria-hidden="true" />
+                </span>
+              </label>
+            )}
             <Link
               to={`/${role}/notifications`}
               className={`bell-link ${location.pathname.endsWith('/notifications') ? 'bell-active' : ''}`}
@@ -626,9 +639,9 @@ export function App() {
           <div className="scope-strip">
             <label>
               <Building2 size={17} aria-hidden="true" />
-              <span>Demo owner</span>
+              <span>Owner</span>
               <select
-                aria-label="Demo owner"
+                aria-label="Owner"
                 value={ownerId}
                 onChange={(event) => {
                   setOwner(event.target.value)
@@ -675,8 +688,8 @@ export function App() {
           <CloudSaveStatus />
           {storageStatus === 'memory' && (
             <div className="banner warning" role="status">
-              Browser storage is unavailable. This session can continue in memory. Export a backup from
-              Demo Controls to retain it.
+              Your changes can’t be saved in this browser. To keep them, export a backup from System
+              Controls.
             </div>
           )}
           <Suspense
@@ -691,10 +704,6 @@ export function App() {
             <AppRoutes role={role} />
           </Suspense>
         </main>
-        <footer className="workspace-footer">
-          <span>LaundryLoop</span>
-          <span>CSC3024 Human–Computer Interaction · Group 2</span>
-        </footer>
       </div>
       <nav className="mobile-nav" aria-label="Mobile navigation">
         {mobileRoutes[role].map((item) => {
@@ -713,18 +722,18 @@ export function App() {
             </Link>
           )
         })}
-        <button
-          type="button"
-          aria-label="More navigation"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen(true)}
-        >
-          <Menu size={21} aria-hidden="true" />
-          <span>More</span>
-        </button>
       </nav>
       {compact && menuOpen && (
-        <Dialog title={`${roleLabels[role]} navigation`} onClose={() => setMenuOpen(false)}>
+        <Dialog
+          title={`${roleLabels[role]} navigation`}
+          className="nav-drawer"
+          onClose={() => setMenuOpen(false)}
+        >
+          <div className="drawer-brand">
+            <img width="52" height="52" src="/laundryloop.svg" alt="" />
+            <strong>LaundryLoop</strong>
+            <span>Bandar Sunway</span>
+          </div>
           <nav className="mobile-dialog-nav" aria-label="More navigation">
             <NavItems role={role} onNavigate={() => setMenuOpen(false)} />
             {role !== 'admin' && (
@@ -745,31 +754,41 @@ export function App() {
               Help &amp; about
             </button>
           </nav>
+          <div className="drawer-roles" role="group" aria-label="View as">
+            <p>View as</p>
+            <div>
+              {Object.entries(roleLabels).map(([id, label]) => (
+                <button
+                  type="button"
+                  key={id}
+                  aria-pressed={id === role}
+                  onClick={() => {
+                    setMenuOpen(false)
+                    navigate(recent.current[id as Role])
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
         </Dialog>
       )}
       {helpOpen && (
         <Dialog title="About LaundryLoop" onClose={() => setHelpOpen(false)}>
           <div className="stack help-content">
             <p>
-              LaundryLoop is an interactive CSC3024 prototype using fictional shops and simulated machine
-              feeds in Bandar Sunway.
+              LaundryLoop shows which washers and dryers are free in Bandar Sunway, tells you when your
+              cycle is done and holds your place at staffed drop-off counters.
             </p>
             <p>
               Pay with the shop’s accepted methods. Staffed drop-off tickets give you a place in line to
               hand your laundry to staff.
             </p>
             <p>
-              Switch roles to see the same workspace as a customer, an operator or an administrator.{' '}
-              {localDemo ? 'This demo saves in the browser.' : 'Your demo is saved in Supabase.'}
+              Use View as to switch between the customer, operator and administrator views.
             </p>
             <div className="row wrap">
-              <Link
-                to="/admin/demo"
-                className="button button-secondary"
-                onClick={() => setHelpOpen(false)}
-              >
-                Demo Controls
-              </Link>
               <Button variant="primary" onClick={() => setHelpOpen(false)}>
                 Done
               </Button>

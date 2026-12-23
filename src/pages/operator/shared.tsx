@@ -13,11 +13,11 @@ import type {
 import { useWorkspace } from '../../store'
 import { ActionLink, Badge, EmptyState, Field } from '../../ui'
 
-export type Tone = 'neutral' | 'blue' | 'green' | 'amber' | 'red' | 'violet'
+export type Tone = 'neutral' | 'gold' | 'green' | 'amber' | 'red' | 'violet'
 
 const caseTones: Record<CaseStatus, Tone> = {
   pending: 'amber',
-  investigating: 'blue',
+  investigating: 'gold',
   progress: 'violet',
   verification: 'amber',
   resolved: 'green',

@@ -4,6 +4,7 @@ import { accepted, rejected } from './domain/mutations'
 import { createSeed, MINUTE } from './domain/seed'
 import type { Command, Result, Workspace } from './domain/types'
 import { localDemo } from './team/mode'
+import { newId } from './id'
 
 const STORAGE_KEY = 'laundryloop.workspace.v1'
 const MAX_SNAPSHOT = 3_500_000
@@ -11,7 +12,7 @@ const OWNER_DEFAULT = 'owner-01'
 
 type StorageStatus = 'saved' | 'memory' | 'cloud'
 type FlashTone = 'success' | 'error'
-const clockDriverId = crypto.randomUUID()
+const clockDriverId = newId()
 
 export const canRunAutomaticClock = (ws: Workspace) => localDemo || ws.clockDriverId === clockDriverId
 interface Snapshot {
@@ -73,10 +74,19 @@ function hasCounter(value: unknown) {
   )
 }
 
+/** Older saves hold event text written before the wording changed. */
+const retiredWording = [
+  [' · simulated feed', ''],
+  ['Simulated controller reported', 'The machine controller reported'],
+  ['The simulated integration reported', 'The machine feed reported'],
+  ['Check the simulated source and', 'Check the source and'],
+] as const
+
 function decodeSnapshot(raw: string): Snapshot | undefined {
   if (raw.length > MAX_SNAPSHOT) return undefined
   try {
-    const parsed: unknown = JSON.parse(raw)
+    const text = retiredWording.reduce((all, [from, to]) => all.replaceAll(from, to), raw)
+    const parsed: unknown = JSON.parse(text)
     if (!record(parsed) || !record(parsed.ws)) return undefined
     const ws = parsed.ws as unknown as Workspace
     const maps = [
@@ -264,7 +274,7 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
     set({ toast: undefined })
   },
   reset() {
-    if (get().teamConflict) return rejected('Load the latest save before resetting the demo.')
+    if (get().teamConflict) return rejected('Load the latest save before resetting the workspace.')
     const next = { ws: createSeed(), ownerId: OWNER_DEFAULT, branchId: '' }
     set({ ...next, storageStatus: persist(next), workspaceRevision: get().workspaceRevision + 1 })
     return accepted()
@@ -274,7 +284,7 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
     return JSON.stringify({ ws, ownerId, branchId }, null, 2)
   },
   importSnapshot(raw) {
-    if (get().teamConflict) return rejected('Load the latest save before importing a demo.')
+    if (get().teamConflict) return rejected('Load the latest save before importing a backup.')
     const snapshot = decodeSnapshot(raw)
     if (!snapshot) return rejected('Choose a valid LaundryLoop version 1 workspace backup.')
     if (!localDemo)

@@ -40,7 +40,7 @@ export function OperatorBranches() {
         }
       />
       {!allBranches.length ? (
-        <EmptyState title="No branches assigned" description="Choose a demo owner with branches." />
+        <EmptyState title="No branches assigned" description="Choose an owner with branches." />
       ) : compare ? (
         <Panel className="op-panel">
           <SectionHeading
@@ -235,7 +235,7 @@ export function OperatorIntegrations() {
     <div className="stack op-page">
       <PageHeader
         title="Integration health"
-        description="Review the simulated feeds that supply machine status for your branches."
+        description="Review the feeds that supply machine status for your branches."
       />
       <Panel className="op-panel">
         <SectionHeading

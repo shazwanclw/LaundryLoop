@@ -22,7 +22,7 @@ function configured() {
 async function getClient() {
   if (!configured())
     throw new Error(
-      'Set the Supabase project URL and publishable key before opening LaundryLoop.',
+      'LaundryLoop isn’t set up on this computer yet. Follow the setup steps in the README.',
     )
   client ??= import('@supabase/supabase-js')
     .then(({ createClient }) => createClient(projectUrl!, publishableKey!))
@@ -35,9 +35,9 @@ async function getClient() {
 
 function workspaceError(error?: { code?: string; message?: string }) {
   if (error?.code === 'PGRST205' || error?.code === 'PGRST202' || error?.code === '42P01') {
-    return new Error('The LaundryLoop tables aren’t available in this Supabase project.')
+    return new Error('LaundryLoop’s storage isn’t set up yet. Follow the setup steps in the README.')
   }
-  return new Error('Your saved demo is unavailable. Check your connection and try again.')
+  return new Error('Your saved information is unavailable. Check your connection and try again.')
 }
 
 async function session() {
@@ -45,14 +45,14 @@ async function session() {
   async function ensureGuest() {
     const current = await supabase.auth.getSession()
     if (current.error)
-      throw new Error('Supabase couldn’t restore this browser’s guest session. Try again.')
+      throw new Error('LaundryLoop couldn’t restore your session. Try again.')
     if (current.data.session) return
     const guest = await supabase.auth.signInAnonymously()
     if (!guest.data.session || guest.error) {
       throw new Error(
         guest.error?.code === 'anonymous_provider_disabled'
-          ? 'Guest sign-ins are disabled in the Supabase project.'
-          : 'Supabase couldn’t open a guest session. Wait a moment and try again.',
+          ? 'Guest access is turned off. Follow the setup steps in the README.'
+          : 'LaundryLoop couldn’t start a session. Wait a moment and try again.',
       )
     }
   }
@@ -72,7 +72,7 @@ interface CloudRow {
 function asVersion(row: CloudRow, savedState?: Workspace): TeamVersion<Workspace> {
   const state = savedState ?? decodeTeamWorkspace(row.state)
   if (!state || !Number.isSafeInteger(row.version) || row.version < 1) {
-    throw new Error('Supabase returned an invalid LaundryLoop workspace.')
+    throw new Error('The saved information couldn’t be read.')
   }
   return { state, version: row.version, writeId: row.write_id ?? null }
 }
@@ -104,7 +104,7 @@ function teamRepository(supabase: SupabaseClient, id: string): TeamRepository<Wo
 async function open(supabase: SupabaseClient, id: string) {
   const repository = teamRepository(supabase, id)
   const initial = await repository.read()
-  if (!initial) throw new Error('Supabase couldn’t load your saved demo. Try again.')
+  if (!initial) throw new Error('Your saved information couldn’t be loaded. Try again.')
   return { repository, initial }
 }
 

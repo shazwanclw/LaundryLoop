@@ -5,7 +5,7 @@ for (const viewport of [{ width: 320, height: 640 }, { width: 834, height: 1194 
     await page.setViewportSize(viewport)
     for (const route of [
       '/customer/explore', '/customer/notifications', '/customer/usage',
-      '/operator/office-hours', '/operator/analytics', '/admin/demo',
+      '/operator/office-hours', '/operator/analytics', '/admin/controls',
     ]) {
       await page.goto(route)
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible()

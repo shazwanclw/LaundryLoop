@@ -3,6 +3,7 @@ import { applyTeamWorkspace, useWorkspace } from '../store'
 import { localDemo } from './mode'
 import { openCloudWorkspace } from './supabase'
 import { createTeamSync, type TeamSyncView } from './sync'
+import { newId } from '../id'
 
 type Connection = Awaited<ReturnType<typeof openCloudWorkspace>>
 type TeamController = ReturnType<typeof createTeamSync<Connection['initial']['state']>>
@@ -19,7 +20,7 @@ interface CloudWorkspaceState {
 }
 
 function attach(connection: Connection) {
-  const controller = createTeamSync(connection.repository, applyTeamWorkspace, () => crypto.randomUUID())
+  const controller = createTeamSync(connection.repository, applyTeamWorkspace, newId)
   active = controller
   controller.load(connection.initial)
   controller.subscribe(() => {
@@ -41,7 +42,7 @@ async function connect() {
   } catch (error) {
     useCloudWorkspace.setState({
       connection: 'unavailable',
-      error: error instanceof Error ? error.message : 'Your saved demo couldn’t be opened.',
+      error: error instanceof Error ? error.message : 'Your saved information couldn’t be opened.',
     })
   }
 }

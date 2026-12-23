@@ -33,7 +33,7 @@ function startCycle(ws: Workspace, machine: Machine, minutes: number) {
     code: `LOOP-${id.slice(2).padStart(4, '0')}`,
   }
   machine.cycleId = id
-  recordMachine(ws, machine, 'running', 'Cycle started · simulated feed', ws.now)
+  recordMachine(ws, machine, 'running', 'Cycle started', ws.now)
   return id
 }
 
@@ -64,7 +64,7 @@ function finishCycle(ws: Workspace, machine: Machine, cycle: Cycle, at: number) 
 }
 
 function confirmReady(ws: Workspace, machine: Machine) {
-  recordMachine(ws, machine, 'ready', 'Machine readiness confirmed · simulated feed', ws.now)
+  recordMachine(ws, machine, 'ready', 'Machine readiness confirmed', ws.now)
   if (machineState(ws, machine) === 'available' && ws.follows.includes(machine.id)) {
     notify(ws, {
       id: `available:${machine.id}:${ws.now}`,
@@ -84,7 +84,7 @@ export function simulateMachine(
 ): Result {
   const machine = ws.machines[command.machineId]
   const feed = machine && ws.integrations[machine.shopId]
-  if (!feed?.connected) return rejected('Restore the machine feed to simulate an event.')
+  if (!feed?.connected) return rejected('Restore the machine feed to send an event.')
   feed.lastSeen = ws.now
   switch (command.action) {
     case 'start': {
@@ -119,7 +119,7 @@ export function simulateMachine(
         existing?.id ??
           createCase(ws, machine, {
             category: 'Controller fault',
-            description: 'The simulated integration reported a verified equipment fault.',
+            description: 'The machine feed reported a verified equipment fault.',
             source: 'Telemetry',
             priority: 'high',
           }).id,
@@ -218,7 +218,7 @@ export function setIntegration(ws: Workspace, shopId: string, connected: boolean
       category: 'integration',
       shopId,
       title: `${name} · Feed offline`,
-      body: 'Check the simulated source and restore the connection.',
+      body: 'Check the source and restore the connection.',
       href: `/admin/integrations?shop=${branch}`,
     })
     notify(ws, {

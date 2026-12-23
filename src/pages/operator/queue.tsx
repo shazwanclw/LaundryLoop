@@ -47,8 +47,8 @@ import {
 type QueueAction = Extract<Command, { type: 'queue-action' }>['action']
 
 const orderTones: Record<OrderStatus, Tone> = {
-  received: 'blue',
-  washing: 'blue',
+  received: 'gold',
+  washing: 'gold',
   drying: 'violet',
   ready: 'green',
   collected: 'neutral',
@@ -59,7 +59,7 @@ function TicketBadge({ ticket }: { ticket: QueueTicket }) {
     ticket.status === 'handed-over' || ticket.status === 'serving'
       ? 'green'
       : ticket.status === 'called'
-        ? 'blue'
+        ? 'gold'
         : ticket.status === 'no-show'
           ? 'amber'
           : 'neutral'

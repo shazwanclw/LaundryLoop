@@ -62,6 +62,7 @@ import {
   Dialog,
   EmptyState,
   Field,
+  FilterOptions,
   MachineBadge,
   PageHeader,
   Panel,
@@ -160,8 +161,8 @@ export function CustomerMachine() {
     return (
       <EmptyState
         title="Machine not found"
-        description="Choose a machine from the current laundry network."
-        action={<ActionLink to="/customer/machines">Find machines</ActionLink>}
+        description="Open a shop to see its machines."
+        action={<ActionLink to="/customer/explore">Find laundry</ActionLink>}
       />
     )
   }
@@ -219,7 +220,7 @@ export function CustomerMachine() {
   }
 
   return (
-    <div className="activity-page">
+    <div className="activity-page machine-page">
       <PageHeader
         title={machine.label}
         description={`${shop.name} · ${shop.area}`}
@@ -330,14 +331,14 @@ export function CustomerMachine() {
           title={dialog === 'track' ? 'Track my laundry' : 'Set an estimated reminder'}
           description={
             dialog === 'track'
-              ? 'Use the code from your simulated cycle receipt.'
+              ? 'Enter the code from your machine receipt.'
               : 'A personal timer reminds you to check the machine at the time you choose.'
           }
           onClose={() => setDialog(null)}
         >
           <form className="activity-form" onSubmit={saveTracking}>
             {dialog === 'track' ? (
-              <Field label="Session code" hint="The facilitator can find the sample code in Demo Controls.">
+              <Field label="Session code">
                 <input
                   value={value}
                   onChange={(event) => {
@@ -426,7 +427,7 @@ function SessionCard({ tracking, focused, onStop }: { tracking: Tracking; focuse
             <p>{shop.name}</p>
           </div>
         </div>
-        <Badge tone={tracking.kind === 'verified' ? 'blue' : 'amber'}>
+        <Badge tone={tracking.kind === 'verified' ? 'gold' : 'amber'}>
           {tracking.kind === 'verified' ? 'Verified session' : 'Estimated reminder'}
         </Badge>
       </div>
@@ -554,8 +555,8 @@ export function MyLaundry() {
         title="My Laundry"
         description="Track a wash, check a drop-off or follow a repair."
         actions={
-          <ActionLink to="/customer/machines" variant="secondary">
-            Find a machine
+          <ActionLink to="/customer/explore" variant="secondary">
+            Find laundry
           </ActionLink>
         }
       />
@@ -572,8 +573,8 @@ export function MyLaundry() {
         <EmptyState
           icon={<WashingMachine />}
           title="No active laundry sessions"
-          description="Select your machine at the shop, then enter your receipt code or set a reminder."
-          action={<ActionLink to="/customer/machines">Browse machines</ActionLink>}
+          description="Open your shop, choose your machine, then enter your receipt code or set a reminder."
+          action={<ActionLink to="/customer/explore">Find your shop</ActionLink>}
         />
       )}
       {tab === 'active' && active.length > 0 && (
@@ -645,8 +646,8 @@ export function MyLaundry() {
 const counterTones = { open: 'green', closed: 'neutral', paused: 'amber', full: 'red', cutoff: 'amber' } as const
 const ticketTones = {
   waiting: 'amber',
-  called: 'blue',
-  serving: 'blue',
+  called: 'gold',
+  serving: 'gold',
   'handed-over': 'green',
   cancelled: 'neutral',
   'no-show': 'neutral',
@@ -797,7 +798,7 @@ export function DropOffServices() {
   }
 
   return (
-    <div className="activity-page">
+    <div className="activity-page browse-page">
       <PageHeader
         title="Drop-Off Services"
         description="Choose a shop and join the queue to leave your laundry with staff."
@@ -816,7 +817,7 @@ export function DropOffServices() {
             onChange={updateSearch}
           />
           <Button onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen} aria-controls={filtersId}>
-            <SlidersHorizontal size={17} aria-hidden="true" /> Filters
+            <SlidersHorizontal size={17} aria-hidden="true" /> <span>Filters</span>
           </Button>
         </div>
         {!filtersOpen && (onlyOpen || service) && (
@@ -825,7 +826,12 @@ export function DropOffServices() {
             <Button variant="ghost" onClick={resetFilters}>Clear filters</Button>
           </div>
         )}
-        <div id={filtersId} className="browse-filter-options" hidden={!filtersOpen}>
+        <FilterOptions
+          id={filtersId}
+          open={filtersOpen}
+          onClose={() => setFiltersOpen(false)}
+          action={`Show ${shown.length} ${shown.length === 1 ? 'counter' : 'counters'}`}
+        >
           <div className="activity-filter-bar">
             <label className="activity-open-filter">
               <input type="checkbox" checked={onlyOpen} onChange={(event) => setOnlyOpen(event.target.checked)} />{' '}
@@ -841,7 +847,7 @@ export function DropOffServices() {
             </Field>
             {(onlyOpen || service) && <Button variant="ghost" onClick={resetFilters}>Clear filters</Button>}
           </div>
-        </div>
+        </FilterOptions>
       </Panel>
       <div className="dropoff-browse-results split">
         <div>
@@ -997,7 +1003,7 @@ export function DropOffDetail() {
           </ActionLink>
         }
       />
-      <div className="activity-detail-grid">
+      <div className="activity-detail-grid dropoff-detail">
         <div className="activity-section-stack">
           <Panel className="activity-content-panel">
             <SectionHeading
@@ -1217,6 +1223,11 @@ function TicketCard({ ticket, onCancel }: { ticket: QueueTicket; onCancel: () =>
         </div>
       </div>
       <div className="activity-ticket-status" aria-live="polite">
+        <div className="ticket-steps" aria-hidden="true">
+          {(['waiting', 'called', 'serving'] as const).map((step, index, steps) => (
+            <i key={step} data-on={index <= steps.indexOf(ticket.status as (typeof steps)[number])} />
+          ))}
+        </div>
         <Badge tone={ticketTones[ticket.status]}>{ticketStatusLabels[ticket.status]}</Badge>
         {ticket.status === 'waiting' ? (
           <>
@@ -1265,7 +1276,7 @@ function OrderCard({ order, shop }: { order: DropOffOrder; shop: Shop | undefine
             </p>
           </div>
         </div>
-        <Badge tone={order.status === 'ready' || order.status === 'collected' ? 'green' : 'blue'}>
+        <Badge tone={order.status === 'ready' || order.status === 'collected' ? 'green' : 'gold'}>
           {orderStatusLabels[order.status]}
         </Badge>
       </div>
@@ -1450,7 +1461,7 @@ async function makePhotoPreview(file: File) {
       const preview = canvas.toDataURL('image/jpeg', quality)
       if (preview.length <= 64_000) return preview
     }
-    throw new Error('This photo is too detailed for the demo. Take a closer photo or continue without it.')
+    throw new Error('This photo is too large to upload. Take a closer photo or continue without it.')
   } finally {
     image.close()
   }
@@ -1721,8 +1732,8 @@ export function NewReport() {
 
 const caseTones = {
   pending: 'amber',
-  investigating: 'blue',
-  progress: 'blue',
+  investigating: 'gold',
+  progress: 'gold',
   verification: 'violet',
   resolved: 'green',
   duplicate: 'neutral',

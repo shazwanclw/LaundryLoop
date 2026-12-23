@@ -33,10 +33,9 @@ export function CloudPersistenceGate({ children }: { children: ReactNode }) {
   )
 }
 
-const labels = {
-  saved: 'Saved to Supabase',
-  saving: 'Saving to Supabase…',
-  error: 'Save needs a retry',
+// Saving stays silent. Only a problem needs the person's attention.
+const problems = {
+  error: 'Not saved',
   offline: 'Connection interrupted',
   conflict: 'Newer save available',
 }
@@ -54,13 +53,13 @@ function downloadWorkspace() {
 export function CloudSaveStatus() {
   const { connection, sync, retrySave, loadLatest } = useCloudWorkspace()
   const [replace, setReplace] = useState(false)
-  if (localDemo || connection !== 'ready') return null
+  if (localDemo || connection !== 'ready' || sync.phase === 'saved' || sync.phase === 'saving') return null
 
   return (
     <div className="cloud-save-status">
       <span role="status">
-        <Badge tone={sync.phase === 'saved' ? 'green' : sync.phase === 'saving' ? 'blue' : 'amber'}>
-          {labels[sync.phase]}
+        <Badge tone="amber">
+          {problems[sync.phase]}
         </Badge>
       </span>
       {sync.message && (
@@ -85,7 +84,7 @@ export function CloudSaveStatus() {
       {replace && (
         <Dialog
           title="Load the latest save?"
-          description="This replaces the unsaved edits in this tab with the version saved in Supabase."
+          description="This replaces the unsaved edits in this tab with the latest saved version."
           onClose={() => setReplace(false)}
         >
           <div className="row wrap">

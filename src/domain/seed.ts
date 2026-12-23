@@ -204,7 +204,7 @@ export function createSeed(): Workspace {
       shopId: 'loop-lagoon',
       machineId: 'loop-lagoon-w04',
       category: 'Door error',
-      description: 'Simulated controller reported a door lock fault during start-up.',
+      description: 'The machine controller reported a door lock fault during start-up.',
       source: 'Telemetry',
       status: 'progress',
       priority: 'high',

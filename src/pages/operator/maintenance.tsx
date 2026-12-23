@@ -577,7 +577,7 @@ export function OperatorMaintenance() {
           </Field>
           <Field label="Sort by">
             <select value={sort} onChange={(event) => filters.set('sort', event.target.value)}>
-              <option value="priority">Priority</option>
+              <option value="priority">Highest priority first</option>
               <option value="oldest">Oldest first</option>
               <option value="latest">Newest first</option>
             </select>
@@ -595,7 +595,7 @@ export function OperatorMaintenance() {
         </div>
         {found.length ? (
           <ScrollRegion label="Maintenance cases">
-            <table className="table op-table">
+            <table className="table op-table case-table">
               <thead>
                 <tr>
                   <th scope="col">Case</th>

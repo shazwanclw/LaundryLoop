@@ -20,10 +20,10 @@ type TypeFilter = 'all' | MachineType
 type DateRange = 'today' | '7' | '30' | 'custom'
 
 const chartMargins = { top: 13, right: 11, left: 0, bottom: 5 }
-const grid = '#e4eaf3'
-const axis = '#4c5c75'
-const blue = '#2156dc'
-const teal = '#147d75'
+const grid = '#e7ebe7'
+const axis = '#525f58'
+const evergreen = '#11503b'
+const gold = '#b87a1e'
 
 function percentage(value: number | null) {
   return value === null ? 'N/A' : `${value}%`
@@ -41,7 +41,7 @@ function downloadAnalytics(analytics: UsageAnalytics, from: string, to: string) 
   const url = URL.createObjectURL(new Blob([rows.map((row) => row.join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }))
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `laundryloop-demo-usage-${from}-to-${to}.csv`
+  anchor.download = `laundryloop-usage-${from}-to-${to}.csv`
   anchor.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
 }
@@ -66,8 +66,8 @@ function CyclesChart({ data }: { data: UsageAnalytics }) {
           <CartesianGrid stroke={grid} strokeDasharray="3 4" vertical={false} />
           <XAxis dataKey="label" stroke={axis} tickLine={false} axisLine={false} minTickGap={22} tick={{ fontSize: 12 }} />
           <YAxis stroke={axis} tickLine={false} axisLine={false} allowDecimals={false} width={36} tick={{ fontSize: 12 }} />
-          <Tooltip separator=" · " cursor={{ fill: '#eff4ff' }} />
-          <Bar dataKey="cycles" name="Completed cycles" fill={blue} radius={[5, 5, 0, 0]} maxBarSize={35} isAnimationActive={false} />
+          <Tooltip separator=" · " cursor={{ fill: '#f1f5f2' }} />
+          <Bar dataKey="cycles" name="Completed cycles" fill={evergreen} radius={[5, 5, 0, 0]} maxBarSize={35} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </figure>
@@ -93,8 +93,8 @@ function DemandChart({ data, series, comparisonName }: { data: DemandPoint[]; se
           <YAxis stroke={axis} tickFormatter={(value: number) => `${value}%`} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickLine={false} axisLine={false} width={43} tick={{ fontSize: 12 }} />
           <Tooltip separator=" · " formatter={(value) => `${value}%`} />
           {comparisonName && <Legend wrapperStyle={{ fontSize: 13, paddingTop: 8 }} />}
-          <Line dataKey="usage" name={series} type="monotone" stroke={blue} strokeWidth={3} dot={false} activeDot={{ r: 5 }} isAnimationActive={false} />
-          {comparisonName && <Line dataKey="comparison" name={comparisonName} type="monotone" stroke={teal} strokeWidth={3} strokeDasharray="5 4" dot={false} activeDot={{ r: 5 }} isAnimationActive={false} />}
+          <Line dataKey="usage" name={series} type="monotone" stroke={evergreen} strokeWidth={3} dot={false} activeDot={{ r: 5 }} isAnimationActive={false} />
+          {comparisonName && <Line dataKey="comparison" name={comparisonName} type="monotone" stroke={gold} strokeWidth={3} strokeDasharray="5 4" dot={false} activeDot={{ r: 5 }} isAnimationActive={false} />}
         </LineChart>
       </ResponsiveContainer>
     </figure>
@@ -196,7 +196,7 @@ export function OperatorAnalytics() {
           <Field label="To date"><input type="date" min={custom.from || earliestHistoryDate} max={today} value={custom.to} onChange={(event) => setCustom({ ...custom, to: event.currentTarget.value })} /></Field>
         </>}
       </div>
-      {dateError ? <p className="analytics-filter-foot" role="alert">Choose an end date on or after the start date within the available demo period.</p>
+      {dateError ? <p className="analytics-filter-foot" role="alert">Choose an end date on or after the start date within the available period.</p>
         : <p className="analytics-filter-foot"><CalendarClock size={15} aria-hidden="true" /> {fmtDate(analyticsDayStart(from))} to {fmtDate(analyticsDayStart(to))} · Malaysia time</p>}
     </Panel>
 
@@ -212,7 +212,7 @@ export function OperatorAnalytics() {
       <div className="analytics-primary-charts">
         <CyclesChart data={usage} />
         <Panel className="analytics-chart-panel">
-          <SectionHeading title="Hourly demand" description="Average utilization by hour of day (MYT)." action={<Badge tone="blue">{percentage(usage.summary.coverage)} coverage</Badge>} />
+          <SectionHeading title="Hourly demand" description="Average utilization by hour of day (MYT)." action={<Badge tone="gold">{percentage(usage.summary.coverage)} coverage</Badge>} />
           <DemandChart data={demand} series="Utilization" />
         </Panel>
       </div>
@@ -242,7 +242,7 @@ export function OperatorAnalytics() {
       </div>
       <details className="analytics-definition">
         <summary>How these metrics are calculated</summary>
-        <p>Utilization divides running minutes by monitored minutes during self-service hours. Coverage divides monitored minutes by scheduled minutes. Downtime comes from documented maintenance restrictions during scheduled hours. Mean time to resolve uses cases resolved in the selected period. Data is simulated.</p>
+        <p>Utilization divides running minutes by monitored minutes during self-service hours. Coverage divides monitored minutes by scheduled minutes. Downtime comes from documented maintenance restrictions during scheduled hours. Mean time to resolve uses cases resolved in the selected period.</p>
       </details>
     </>}
   </div>

@@ -42,7 +42,7 @@ test('another owner?s case stays hidden when opened by direct link', async ({ pa
   const hidden = page.getByRole('heading', { name: 'Maintenance case unavailable' })
   await expect(hidden).toBeVisible()
 
-  await page.getByLabel('Demo owner', { exact: true }).selectOption('owner-02')
+  await page.getByLabel('Owner', { exact: true }).selectOption('owner-02')
   await page.goto('/operator/maintenance/M-002')
   await expect(page.getByRole('heading', { name: 'M-002', exact: true })).toBeVisible()
   await page.goto('/operator/maintenance/M-001')

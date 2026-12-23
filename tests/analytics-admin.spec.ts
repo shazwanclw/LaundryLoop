@@ -32,14 +32,15 @@ test('Lagoon Loop shows typical busy hours inside its shop page', async ({ page 
   await expect(page.getByRole('figure', { name: 'Typical machine use by hour' })).toBeVisible()
   const hourlyFigures = page.getByRole('table').filter({ hasText: 'Typical use' })
   await expect(hourlyFigures).toBeHidden()
-  const machines = page.getByRole('heading', { name: 'Machines at this shop' })
-  const before = await machines.evaluate((node) => node.getBoundingClientRect().top + window.scrollY)
+  // Swapping the chart for the table must not move what sits below it.
+  const below = page.getByText('Estimated from past use at this shop.')
+  const before = await below.evaluate((node) => node.getBoundingClientRect().top + window.scrollY)
   const figuresButton = page.getByRole('button', { name: 'Hourly figures', exact: true })
   await figuresButton.focus()
   await page.keyboard.press('Enter')
   await expect(figuresButton).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('figure', { name: 'Typical machine use by hour' })).toBeHidden()
-  expect(await machines.evaluate((node) => node.getBoundingClientRect().top + window.scrollY)).toBe(before)
+  expect(await below.evaluate((node) => node.getBoundingClientRect().top + window.scrollY)).toBe(before)
   await expect(hourlyFigures.getByRole('row')).toHaveCount(25)
   const allDays = await hourlyFigures.innerText()
   await page.getByLabel('Day of week').selectOption('6')
@@ -51,7 +52,7 @@ test('Lagoon Loop shows typical busy hours inside its shop page', async ({ page 
 })
 
 test('a feed outage changes public status and recovery preserves maintenance restrictions', async ({ page }) => {
-  await page.goto('/admin/demo')
+  await page.goto('/admin/controls')
   await page.getByRole('button', { name: 'Disconnect feed', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Restore feed', exact: true })).toBeVisible()
   await page.goto('/customer/laundromats/loop-lagoon/machines/loop-lagoon-w01')
@@ -75,14 +76,14 @@ test('a feed outage changes public status and recovery preserves maintenance res
 
 test('onboarding retries a timed-out mapping and publishes it to the shared directory', async ({ page }) => {
   await page.goto('/admin/laundromats/new')
-  await page.getByLabel('Fictional branch name').fill('Orchid Spin Test')
-  await page.getByLabel('Simulate a heartbeat timeout').check()
+  await page.getByLabel('Branch name').fill('Orchid Spin Test')
+  await page.getByLabel('Check how a connection timeout is handled').check()
   await page.getByRole('button', { name: 'Test connection', exact: true }).click()
   await expect(page.getByText(/Heartbeat timed out/)).toBeVisible()
   const activate = page.getByRole('button', { name: 'Activate branch', exact: true })
   await expect(activate).toBeDisabled()
 
-  await page.getByLabel('Simulate a heartbeat timeout').uncheck()
+  await page.getByLabel('Check how a connection timeout is handled').uncheck()
   await page.getByRole('button', { name: 'Test connection', exact: true }).click()
   await expect(page.getByText(/Feed validated/)).toBeVisible()
   await activate.click()

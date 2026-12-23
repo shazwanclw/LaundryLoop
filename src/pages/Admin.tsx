@@ -60,16 +60,16 @@ export function AdminOverview() {
   const available = machines.filter((machine) => machineState(ws, machine) === 'available').length
 
   return <div className="stack admin-page">
-    <PageHeader title="Network overview" description="Monitor availability and integration health across the fictional Bandar Sunway network." actions={<ActionLink to="/admin/demo">Open demo controls</ActionLink>} />
+    <PageHeader title="Network overview" description="Monitor availability and integration health across the Bandar Sunway network." actions={<ActionLink to="/admin/controls">Open system controls</ActionLink>} />
     <div className="admin-metrics">
-      <AdminMetric icon={Store} label="Laundromats" value={Object.keys(ws.shops).length} note="Published in the demo directory" />
+      <AdminMetric icon={Store} label="Laundromats" value={Object.keys(ws.shops).length} note="Listed in the directory" />
       <AdminMetric icon={WashingMachine} label="Machines" value={machines.length} note={`${metricNumber(available)} confirmed available`} />
       <AdminMetric icon={Radio} label="Connected feeds" value={connected} note={`${metricNumber(feeds.length - connected)} offline or stale`} />
       <AdminMetric icon={WifiOff} label="Status unknown" value={unknown} note={`${metricNumber(open.length)} open feed incidents`} />
     </div>
     <div className="admin-two-up">
       <Panel>
-        <SectionHeading title="Feed sources" description="Connection methods across the demo network." action={<ActionLink to="/admin/integrations" variant="ghost">View integrations</ActionLink>} />
+        <SectionHeading title="Feed sources" description="Connection methods across the network." action={<ActionLink to="/admin/integrations" variant="ghost">View integrations</ActionLink>} />
         <ul className="admin-source-list">{sourceKinds.map((source) => {
           const items = feeds.filter((feed) => feed.kind === source)
           const live = items.filter((feed) => feedHealth(feed, ws.now) === 'connected').length
@@ -87,7 +87,7 @@ export function AdminOverview() {
     </div>
     <div className="admin-nav-links">
       <ActionLink to="/admin/laundromats" variant="secondary"><Store size={17} /> Network directory</ActionLink>
-      <ActionLink to="/admin/users" variant="secondary"><Users size={17} /> Demo owners</ActionLink>
+      <ActionLink to="/admin/users" variant="secondary"><Users size={17} /> Owners</ActionLink>
     </div>
   </div>
 }
@@ -102,8 +102,8 @@ function FeedDetails({ shop, onClose }: { shop: Shop; onClose: () => void }) {
   const events = ws.events.filter((event) => ws.machines[event.machineId]?.shopId === shop.id).sort((a, b) => b.at - a.at).slice(0, 6)
 
   function test() {
-    if (!feed?.connected) setCheck({ passed: false, text: 'No heartbeat received. Restore the simulated feed, then test again.' })
-    else if (feedHealth(feed, ws.now) === 'stale') setCheck({ passed: false, text: 'The last heartbeat is stale. Advance the demo clock to receive a new observation.' })
+    if (!feed?.connected) setCheck({ passed: false, text: 'No heartbeat received. Restore the feed, then test again.' })
+    else if (feedHealth(feed, ws.now) === 'stale') setCheck({ passed: false, text: 'The last heartbeat is stale. Advance the system clock to receive a new observation.' })
     else if (!machines.length) setCheck({ passed: false, text: 'The feed has no machine mappings.' })
     else setCheck({ passed: true, text: `Heartbeat received. ${machines.length} machine identifiers mapped, with ${unknown} statuses currently unknown.` })
   }
@@ -113,7 +113,7 @@ function FeedDetails({ shop, onClose }: { shop: Shop; onClose: () => void }) {
     setCheck(result.ok ? null : { passed: false, text: result.error })
   }
 
-  return <Dialog title={shop.name} description="Simulated integration feed" onClose={onClose}>
+  return <Dialog title={shop.name} description="Integration feed" onClose={onClose}>
     <div className="stack admin-feed-detail">
       <div className="admin-feed-summary"><FeedBadge integration={feed} now={ws.now} /><span>{feed?.kind ?? 'Unmapped source'}</span><span>{feed ? `Last observation ${ageLabel(ws.now, feed.lastSeen)}` : 'Awaiting first observation'}</span></div>
       <dl className="admin-detail-grid">
@@ -125,14 +125,14 @@ function FeedDetails({ shop, onClose }: { shop: Shop; onClose: () => void }) {
       <div>
         <SectionHeading title="Recent telemetry" />
         {events.length ? <ul className="admin-feed-events">{events.map((event) => <li key={event.id}><div><strong>{ws.machines[event.machineId]?.label}</strong><span>{event.label}</span></div><time>{fmtTime(event.at)}</time></li>)}</ul>
-          : <p className="muted">New simulation events appear here.</p>}
+          : <p className="muted">New machine events appear here.</p>}
       </div>
       {check && <div className="admin-feedback" data-ok={check.passed} role="status">{check.text}</div>}
       <div className="row wrap">
         <Button variant="secondary" onClick={test}><FlaskConical size={17} /> Test feed</Button>
         <Button variant={feed?.connected ? 'danger' : 'primary'} disabled={ws.clockMode !== 'presentation'} onClick={changeConnection}>{feed?.connected ? 'Disconnect feed' : 'Restore feed'}</Button>
       </div>
-      {ws.clockMode !== 'presentation' && <p className="muted">Switch to presentation mode in Demo Controls to change a feed state.</p>}
+      {ws.clockMode !== 'presentation' && <p className="muted">Switch to Manual mode in System Controls to change a feed state.</p>}
     </div>
   </Dialog>
 }
@@ -151,7 +151,7 @@ export function AdminIntegrations() {
   }).sort((left, right) => Number(left.connected) - Number(right.connected) || ws.shops[left.shopId].name.localeCompare(ws.shops[right.shopId].name))
 
   return <div className="stack admin-page">
-    <PageHeader title="Integrations" description="Check the simulated feeds behind public machine availability." actions={<ActionLink to="/admin/laundromats/new" variant="secondary">Add demo branch</ActionLink>} />
+    <PageHeader title="Integrations" description="Check the feeds behind public machine availability." actions={<ActionLink to="/admin/laundromats/new" variant="secondary">Add branch</ActionLink>} />
     <Panel>
       <div className="admin-filters">
         <Field label="Find a feed"><input type="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Branch or area" /></Field>
@@ -187,7 +187,7 @@ export function AdminAlerts() {
   }
 
   return <div className="stack admin-page">
-    <PageHeader title="Technical alerts" description="Review feed outages, acknowledge them and restore simulated connections." actions={<ActionLink to="/admin/integrations" variant="secondary">Integrations</ActionLink>} />
+    <PageHeader title="Technical alerts" description="Review feed outages, acknowledge them and restore connections." actions={<ActionLink to="/admin/integrations" variant="secondary">Integrations</ActionLink>} />
     <Panel>
       <div className="admin-alert-filter"><Field label="Incident status"><select value={filter} onChange={(event) => setFilter(event.currentTarget.value)}><option value="active">Active incidents</option><option value="resolved">Resolved incidents</option><option value="all">All incidents</option></select></Field></div>
       {incidents.length ? <ScrollRegion label="Technical alerts"><table className="table admin-table">
@@ -235,7 +235,7 @@ function AddBranch() {
     const validMappings = machines.every((machine) => Number.isInteger(machine.capacityKg) && machine.capacityKg >= 1 && machine.capacityKg <= 40 && Number.isFinite(machine.price) && machine.price >= 1 && machine.price <= 40)
     const message = !id || !area.trim() || !ws.owners[ownerId] ? 'Enter a branch name, area and owner before testing.'
       : duplicate ? 'Choose a unique branch name.' : !validMappings ? 'Each mapping needs capacity and price between 1 and 40.'
-        : shouldFail ? 'Heartbeat timed out. Clear the simulated timeout and test again.' : ''
+        : shouldFail ? 'Heartbeat timed out. Turn off the timeout check and test again.' : ''
     setTested({ key: signature, passed: !message, message: message || `Feed validated. ${machines.length} machine mappings can be published.` })
   }
 
@@ -247,24 +247,24 @@ function AddBranch() {
       setTested({ key: signature, passed: false, message: result.error })
       return
     }
-    flash('Branch published to the demo directory.', 'success')
+    flash('Branch published to the directory.', 'success')
     navigate(result.id ? `/admin/integrations?shop=${encodeURIComponent(result.id)}` : '/admin/laundromats')
   }
 
   return <div className="stack admin-page">
-    <PageHeader title="Add a demo branch" description="Map fictional machines to a source, test its heartbeat and publish the branch." back={{ to: '/admin/laundromats', label: 'Network directory' }} />
+    <PageHeader title="Add a branch" description="Map machines to a source, test its heartbeat and publish the branch." back={{ to: '/admin/laundromats', label: 'Network directory' }} />
     <form className="stack" onSubmit={publish}>
       <Panel>
         <SectionHeading title="Branch and source" />
         <div className="admin-filters admin-form-filters">
-          <Field label="Fictional branch name"><input required maxLength={48} value={name} onChange={(event) => setName(event.currentTarget.value)} /></Field>
-          <Field label="Demo owner"><select value={ownerId} onChange={(event) => setOwnerId(event.currentTarget.value)}>{Object.values(ws.owners).map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></Field>
+          <Field label="Branch name"><input required maxLength={48} value={name} onChange={(event) => setName(event.currentTarget.value)} /></Field>
+          <Field label="Owner"><select value={ownerId} onChange={(event) => setOwnerId(event.currentTarget.value)}>{Object.values(ws.owners).map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></Field>
           <Field label="Area"><input required maxLength={48} value={area} onChange={(event) => setArea(event.currentTarget.value)} /></Field>
           <Field label="Telemetry source"><select value={integration} onChange={(event) => setIntegration(event.currentTarget.value as IntegrationKind)}>{sourceKinds.map((source) => <option key={source}>{source}</option>)}</select></Field>
         </div>
       </Panel>
       <Panel>
-        <SectionHeading title="Machine mappings" description="Sample identifiers are generated when the branch is published." />
+        <SectionHeading title="Machine mappings" description="Machine IDs are created when the branch is published." />
         <div className="admin-mapping-list">{machines.map((machine, index) => <fieldset key={index} className="admin-mapping">
           <legend>Machine {index + 1}</legend>
           <div className="admin-filters">
@@ -274,11 +274,11 @@ function AddBranch() {
           </div>
           {machines.length > 1 && <Button variant="ghost" aria-label={`Remove machine ${index + 1}`} onClick={() => setMachines((current) => current.filter((_, other) => other !== index))}>Remove</Button>}
         </fieldset>)}</div>
-        <Button variant="secondary" disabled={machines.length >= 8} onClick={() => setMachines((current) => [...current, { type: 'washer', capacityKg: 9, price: 5 }])}>Add sample machine</Button>
+        <Button variant="secondary" disabled={machines.length >= 8} onClick={() => setMachines((current) => [...current, { type: 'washer', capacityKg: 9, price: 5 }])}>Add machine</Button>
       </Panel>
       <Panel>
-        <SectionHeading title="Validate and activate" description="New branches use demo self-service hours and no staffed counter." />
-        <label className="admin-checkbox"><input type="checkbox" checked={shouldFail} onChange={(event) => setShouldFail(event.currentTarget.checked)} /> Simulate a heartbeat timeout</label>
+        <SectionHeading title="Validate and activate" description="New branches start with standard self-service hours and no staffed counter." />
+        <label className="admin-checkbox"><input type="checkbox" checked={shouldFail} onChange={(event) => setShouldFail(event.currentTarget.checked)} /> Check how a connection timeout is handled</label>
         {validTest && <div className="admin-feedback" data-ok={validTest.passed} role="status">{validTest.message}</div>}
         <div className="row wrap admin-form-actions"><Button variant="secondary" onClick={test}><FlaskConical size={16} /> Test connection</Button><Button variant="primary" type="submit" disabled={!validTest?.passed}>Activate branch</Button></div>
       </Panel>
@@ -298,7 +298,7 @@ export function AdminDirectory() {
   if (pathname.endsWith('/new')) return <AddBranch />
 
   return <div className="stack admin-page">
-    <PageHeader title="Network directory" description={`${Object.keys(ws.shops).length} fictional branches in the demo network.`} actions={<ActionLink to="/admin/laundromats/new">Add demo branch</ActionLink>} />
+    <PageHeader title="Network directory" description={`${Object.keys(ws.shops).length} branches in the network.`} actions={<ActionLink to="/admin/laundromats/new">Add branch</ActionLink>} />
     <Panel>
       <div className="admin-filters">
         <Field label="Find a branch"><input type="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Branch or area" /></Field>
@@ -320,24 +320,24 @@ export function AdminUsers() {
   const setOwner = useWorkspace((state) => state.setOwner)
   const owners = Object.values(ws.owners)
   return <div className="stack admin-page">
-    <PageHeader title="Demo owners" description="Browse fictional owner and branch assignments used by the role switcher." />
+    <PageHeader title="Owners" description="See each owner and the branches assigned to them." />
     <Panel>
-      <SectionHeading title="Operator role" description="Choose an owner for the next operator walkthrough." />
+      <SectionHeading title="Operator view" description="Choose whose branches the operator view shows." />
       <div className="admin-role-select">
-        <Field label="Active demo owner"><select value={ownerId} onChange={(event) => setOwner(event.currentTarget.value)}>{owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></Field>
+        <Field label="Active owner"><select value={ownerId} onChange={(event) => setOwner(event.currentTarget.value)}>{owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></Field>
         <ActionLink to="/operator/overview" variant="secondary">Open operator view</ActionLink>
       </div>
     </Panel>
     <Panel>
       <SectionHeading title="Owner directory" />
-      <ScrollRegion label="Owner directory"><table className="table admin-table"><thead><tr><th scope="col">Owner</th><th scope="col">Demo ID</th><th scope="col">Owned branches</th></tr></thead>
+      <ScrollRegion label="Owner directory"><table className="table admin-table"><thead><tr><th scope="col">Owner</th><th scope="col">Owner ID</th><th scope="col">Owned branches</th></tr></thead>
         <tbody>{owners.map((owner) => <tr key={owner.id}><th scope="row">{owner.name}</th><td>{owner.id}</td><td>{Object.values(ws.shops).filter((shop) => shop.ownerId === owner.id).map((shop) => shop.name).join(', ') || 'No branches'}</td></tr>)}</tbody>
       </table></ScrollRegion>
     </Panel>
   </div>
 }
 
-const scenarios = [
+const shortcuts = [
   { label: 'Compare availability', href: '/customer/explore', icon: Store },
   { label: 'Track a cycle', href: '/customer/laundromats/loop-lagoon/machines/loop-lagoon-w02', icon: Timer },
   { label: 'Report a fault', href: '/customer/reports/new?shop=loop-lagoon&machine=loop-lagoon-w01', icon: TriangleAlert },
@@ -345,7 +345,7 @@ const scenarios = [
   { label: 'Join a drop-off queue', href: '/customer/drop-off/loop-lagoon', icon: Users },
 ]
 
-export function AdminDemo() {
+export function AdminControls() {
   const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
   const flash = useWorkspace((state) => state.flash)
@@ -375,11 +375,11 @@ export function AdminDemo() {
     flash(result.ok ? message : result.error, result.ok ? 'success' : 'error')
   }
 
-  function exportDemo() {
+  function exportWorkspace() {
     const url = URL.createObjectURL(new Blob([exportSnapshot()], { type: 'application/json' }))
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = 'laundryloop-demo-workspace.json'
+    anchor.download = 'laundryloop-backup.json'
     anchor.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
   }
@@ -400,7 +400,7 @@ export function AdminDemo() {
     }
   }
 
-  function restoreDemo() {
+  function restoreWorkspace() {
     const result = importSnapshot(importText)
     if (!result.ok) {
       flash(result.error, 'error')
@@ -408,10 +408,10 @@ export function AdminDemo() {
     }
     setConfirm(null)
     setImportText('')
-    flash('Demo workspace imported.', 'success')
+    flash('Workspace imported.', 'success')
   }
 
-  function resetDemo() {
+  function resetWorkspace() {
     const result = reset()
     if (!result.ok) {
       flash(result.error, 'error')
@@ -420,87 +420,87 @@ export function AdminDemo() {
     setConfirm(null)
     setShopId('loop-lagoon')
     setMachineId('loop-lagoon-w02')
-    flash(localDemo ? 'Original demo workspace restored.' : 'Demo reset. Check the team save status.')
+    flash('Original records restored.')
   }
 
   return <div className="stack admin-page">
-    <PageHeader title="Demo controls" description="Run reproducible walkthroughs with fictional records and simulated telemetry." />
+    <PageHeader title="System controls" description="Manage the system clock, machine events, branch feeds and backups." />
     <Panel className="admin-clock-panel">
       <div className="admin-clock-main">
-        <div className="admin-clock-heading"><span className="admin-clock-icon"><Clock3 size={25} aria-hidden="true" /></span><span>Demo clock</span></div>
+        <div className="admin-clock-heading"><span className="admin-clock-icon"><Clock3 size={25} aria-hidden="true" /></span><span>System clock</span></div>
         <strong>{fmtTime(ws.now)}</strong>
         <span>{fmtDate(ws.now)} · Malaysia time</span>
         <div className="admin-clock-mode">
-          <Button variant="secondary" aria-pressed={canSimulate} onClick={() => execute({ type: 'set-clock-mode', mode: 'presentation' }, 'Presentation mode active.')}><Pause size={15} /> Presentation</Button>
-          <Button variant="secondary" aria-pressed={!canSimulate} onClick={() => execute({ type: 'set-clock-mode', mode: 'auto' }, 'Automatic mode active.')}><Play size={15} /> Automatic</Button>
+          <Button variant="secondary" aria-pressed={canSimulate} onClick={() => execute({ type: 'set-clock-mode', mode: 'presentation' }, 'Manual mode is on.')}><Pause size={15} /> Manual</Button>
+          <Button variant="secondary" aria-pressed={!canSimulate} onClick={() => execute({ type: 'set-clock-mode', mode: 'auto' }, 'Automatic mode is on.')}><Play size={15} /> Automatic</Button>
         </div>
-        {!localDemo && !canSimulate && <small>{canRunAutomaticClock(ws) ? 'This tab is running the demo clock.' : 'Select Automatic to run the demo clock from this tab.'}</small>}
+        {!localDemo && !canSimulate && <small>{canRunAutomaticClock(ws) ? 'This tab is running the clock.' : 'Select Automatic to run the clock from this tab.'}</small>}
       </div>
       <div className="admin-clock-actions">
-        <SectionHeading title="Set a walkthrough time" description="Apply a preset or advance the clock to trigger due events." />
+        <SectionHeading title="Adjust the time" description="Choose a preset or move the clock forward. Anything due by then happens." />
         <div className="row wrap">
-          <Button variant="secondary" onClick={() => execute({ type: 'set-demo-time', preset: 'office' }, 'Demo clock set to office hours.')}><CalendarClock size={16} /> Office hours</Button>
-          <Button variant="secondary" onClick={() => execute({ type: 'set-demo-time', preset: 'after' }, 'Demo clock set to after hours.')}><CalendarClock size={16} /> After hours</Button>
+          <Button variant="secondary" onClick={() => execute({ type: 'set-demo-time', preset: 'office' }, 'Clock set to office hours.')}><CalendarClock size={16} /> Office hours</Button>
+          <Button variant="secondary" onClick={() => execute({ type: 'set-demo-time', preset: 'after' }, 'Clock set to after hours.')}><CalendarClock size={16} /> After hours</Button>
         </div>
-        <form className="admin-time-form" onSubmit={(event) => { event.preventDefault(); execute({ type: 'advance-time', minutes: advance }, 'Demo clock advanced.') }}>
+        <form className="admin-time-form" onSubmit={(event) => { event.preventDefault(); execute({ type: 'advance-time', minutes: advance }, 'Clock moved forward.') }}>
           <Field label="Minutes to advance"><input type="number" required min="1" max="1440" value={advance || ''} onChange={(event) => setAdvance(Number(event.currentTarget.value))} /></Field><Button variant="primary" type="submit">Advance time</Button>
         </form>
       </div>
     </Panel>
     <div className="admin-two-up">
       <Panel>
-        <SectionHeading title="Machine telemetry" description="Send events from a simulated external machine feed." />
+        <SectionHeading title="Machine telemetry" description="Send an update for one machine." />
         <div className="admin-filters admin-machine-filters">
-          <Field label="Demo branch"><select value={shop?.id ?? ''} onChange={(event) => { setShopId(event.currentTarget.value); setMachineId('') }}>{shops.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</select></Field>
-          <Field label="Demo machine"><select value={machine?.id ?? ''} onChange={(event) => setMachineId(event.currentTarget.value)}>{machines.map((option) => <option key={option.id} value={option.id}>{option.label} · {option.capacityKg} kg</option>)}</select></Field>
+          <Field label="Branch"><select value={shop?.id ?? ''} onChange={(event) => { setShopId(event.currentTarget.value); setMachineId('') }}>{shops.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</select></Field>
+          <Field label="Machine"><select value={machine?.id ?? ''} onChange={(event) => setMachineId(event.currentTarget.value)}>{machines.map((option) => <option key={option.id} value={option.id}>{option.label} · {option.capacityKg} kg</option>)}</select></Field>
         </div>
         {machine ? <>
           <div className="admin-selected-machine"><div><strong>{machine.label}</strong><span>{machine.id}</span></div><MachineBadge state={state} /><ActionLink to={machineHref(machine)} variant="ghost">View machine</ActionLink></div>
-          {cycle && machine.supportsSession && <div className="admin-session-code"><span>Sample session code</span><code>{cycle.code}</code></div>}
+          {cycle && machine.supportsSession && <div className="admin-session-code"><span>Session code</span><code>{cycle.code}</code></div>}
           <div className="admin-time-form">
             <Field label="Cycle length (min)"><input type="number" min="1" max="180" value={cycleMinutes || ''} onChange={(event) => setCycleMinutes(Number(event.currentTarget.value))} /></Field>
-            <Button variant="primary" disabled={!canSimulate || state !== 'available' || cycleMinutes < 1 || cycleMinutes > 180} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'start', durationMinutes: cycleMinutes }, 'Simulated cycle started.')}>Start simulated cycle</Button>
+            <Button variant="primary" disabled={!canSimulate || state !== 'available' || cycleMinutes < 1 || cycleMinutes > 180} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'start', durationMinutes: cycleMinutes }, 'Cycle started.')}>Start cycle</Button>
           </div>
           <div className="row wrap admin-form-actions">
             <Button variant="secondary" disabled={!canSimulate || !feed?.connected || machine.state !== 'running'} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'finish' }, 'Cycle completion event sent.')}>Finish cycle</Button>
-            <Button variant="secondary" disabled={!canSimulate || !feed?.connected || !['completed', 'unconfirmed', 'fault'].includes(machine.state)} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'ready' }, 'Machine readiness confirmed by the demo feed.')}>Confirm machine ready</Button>
-            <Button variant="danger" disabled={!canSimulate || !feed?.connected || machine.state === 'fault'} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'fault' }, 'Verified fault event sent.')}>Trigger verified fault</Button>
+            <Button variant="secondary" disabled={!canSimulate || !feed?.connected || !['completed', 'unconfirmed', 'fault'].includes(machine.state)} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'ready' }, 'Machine readiness confirmed.')}>Confirm machine ready</Button>
+            <Button variant="danger" disabled={!canSimulate || !feed?.connected || machine.state === 'fault'} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'fault' }, 'Verified fault event sent.')}>Report verified fault</Button>
           </div>
-          {!canSimulate && <p className="muted admin-mode-hint">Select Presentation to send machine events manually.</p>}
+          {!canSimulate && <p className="muted admin-mode-hint">Select Manual to send machine events.</p>}
         </> : <p className="muted">Select a branch with machines to send an event.</p>}
       </Panel>
       <div className="stack">
         <Panel>
           <SectionHeading title="Branch feed" description={shop?.name ?? 'Select a branch'} action={<FeedBadge integration={feed} now={ws.now} />} />
           <p className="muted">A disconnected feed changes affected machine statuses to Unknown. Active maintenance restrictions take priority.</p>
-          {shop && feed && <Button variant={feed.connected ? 'danger' : 'primary'} disabled={!canSimulate} onClick={() => execute({ type: 'set-integration', shopId: shop.id, connected: !feed.connected }, feed.connected ? 'Demo feed disconnected.' : 'Demo feed restored.')}>{feed.connected ? 'Disconnect feed' : 'Restore feed'}</Button>}
+          {shop && feed && <Button variant={feed.connected ? 'danger' : 'primary'} disabled={!canSimulate} onClick={() => execute({ type: 'set-integration', shopId: shop.id, connected: !feed.connected }, feed.connected ? 'Feed disconnected.' : 'Feed restored.')}>{feed.connected ? 'Disconnect feed' : 'Restore feed'}</Button>}
         </Panel>
         <Panel>
           <SectionHeading title="Staffed counter" description={shop?.name ?? 'Select a branch'} action={queue ? <Badge tone={queue.status === 'open' ? 'green' : 'amber'}>{counterStateLabels[queue.status]}</Badge> : undefined} />
           {queue && shop ? <>
             <p className="muted">{queue.waiting} waiting · {queue.active - queue.waiting} at the counter</p>
-            <Button variant="secondary" disabled={!canSimulate || queue.status !== 'open'} onClick={() => execute({ type: 'add-queue-guest', shopId: shop.id }, 'Sample ticket added to the queue.')}>Add sample ticket</Button>
-          </> : <p className="muted">Choose a branch with a staffed counter to add a sample ticket.</p>}
+            <Button variant="secondary" disabled={!canSimulate || queue.status !== 'open'} onClick={() => execute({ type: 'add-queue-guest', shopId: shop.id }, 'Walk-in ticket added to the queue.')}>Add walk-in ticket</Button>
+          </> : <p className="muted">Choose a branch with a staffed counter to add a walk-in ticket.</p>}
         </Panel>
       </div>
     </div>
     <Panel>
-      <SectionHeading title="Walkthrough shortcuts" />
-      <div className="admin-scenarios">{scenarios.map(({ label, href, icon: Icon }) => <ActionLink key={href} to={href} variant="secondary"><Icon size={17} />{label}</ActionLink>)}</div>
+      <SectionHeading title="Quick links" />
+      <div className="admin-shortcuts">{shortcuts.map(({ label, href, icon: Icon }) => <ActionLink key={href} to={href} variant="secondary"><Icon size={17} />{label}</ActionLink>)}</div>
     </Panel>
     <Panel>
-      <SectionHeading title="Demo workspace" description="Export a backup, import a saved demo or restore the original fixture." action={localDemo ? <Badge tone={storageStatus === 'saved' ? 'green' : 'amber'}>{storageStatus === 'saved' ? 'Saved in this browser' : 'In memory only'}</Badge> : undefined} />
+      <SectionHeading title="Backup and restore" description="Export a backup, import one or go back to the original records." action={localDemo ? <Badge tone={storageStatus === 'saved' ? 'green' : 'amber'}>{storageStatus === 'saved' ? 'Saved in this browser' : 'In memory only'}</Badge> : undefined} />
       <div className="row wrap admin-form-actions">
-        <Button variant="secondary" onClick={exportDemo}><Download size={16} /> Export workspace</Button>
+        <Button variant="secondary" onClick={exportWorkspace}><Download size={16} /> Export workspace</Button>
         <label className="admin-file-button"><Upload size={16} /> Import workspace<input type="file" accept="application/json,.json" onChange={readImport} /></label>
-        <Button variant="danger" onClick={() => setConfirm('reset')}><RotateCcw size={16} /> Reset demo</Button>
+        <Button variant="danger" onClick={() => setConfirm('reset')}><RotateCcw size={16} /> Reset workspace</Button>
       </div>
     </Panel>
-    {confirm && <Dialog title={confirm === 'reset' ? 'Reset this workspace?' : 'Import this workspace?'} description={confirm === 'reset' ? 'This replaces your saved demo with the original records.' : 'This replaces your saved demo with the records from your file.'} onClose={() => { setConfirm(null); setImportText('') }}>
+    {confirm && <Dialog title={confirm === 'reset' ? 'Reset this workspace?' : 'Import this workspace?'} description={confirm === 'reset' ? 'This replaces everything saved with the original records.' : 'This replaces everything saved with the records from your file.'} onClose={() => { setConfirm(null); setImportText('') }}>
       <div className="row wrap admin-form-actions">
         <Button variant="secondary" onClick={() => { setConfirm(null); setImportText('') }}>Cancel</Button>
-        {confirm === 'reset' ? <Button variant="danger" onClick={resetDemo}>Reset workspace</Button>
-          : <Button onClick={restoreDemo}>Import and replace workspace</Button>}
+        {confirm === 'reset' ? <Button variant="danger" onClick={resetWorkspace}>Reset workspace</Button>
+          : <Button onClick={restoreWorkspace}>Import and replace workspace</Button>}
       </div>
     </Dialog>}
   </div>

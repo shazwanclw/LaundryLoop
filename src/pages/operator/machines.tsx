@@ -131,7 +131,7 @@ function MachineDetails({ machine }: { machine: Machine }) {
             </ol>
           ) : (
             <p className="op-panel-empty">
-              New simulated events for this machine will appear here.
+              New events for this machine will appear here.
             </p>
           )}
         </Panel>

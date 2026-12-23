@@ -5,6 +5,7 @@ import '@fontsource-variable/dm-sans/wght.css'
 import '@fontsource-variable/manrope/wght.css'
 import './styles.css'
 import { App } from './App'
+import './mobile.css'
 import { CloudPersistenceGate } from './team/CloudPersistence'
 import { startCloudWorkspace } from './team/workspace'
 
