@@ -3,11 +3,13 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { Activity, Bell, CalendarClock, Clock3, Download, FlaskConical, Pause, Play, Radio, RotateCcw, ShieldCheck, Store, Timer, TriangleAlert, Upload, Users, WashingMachine, WifiOff } from 'lucide-react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { MINUTE } from '../domain/seed'
-import { ageLabel, counterStateLabels, currentCycle, FEED_FRESH_MINUTES, fmtDate, fmtTime, getQueueInfo, machineHref, machineState, shopHref, shopMachines } from '../domain/selectors'
+import { ageLabel, counterStateLabels, FEED_FRESH_MINUTES, fmtDate, fmtTime, getQueueInfo, machineHref, machineState, shopHref, shopMachines } from '../domain/selectors'
 import type { Command, Incident, Integration, IntegrationKind, Machine, MachineType, Shop, Workspace } from '../domain/types'
 import { canRunAutomaticClock, useWorkspace } from '../store'
 import { localDemo } from '../team/mode'
+import { Select } from '../Select'
 import { ActionLink, Badge, Button, Dialog, EmptyState, Field, MachineBadge, PageHeader, Panel, SectionHeading, ScrollRegion } from '../ui'
+import { useKept } from '../visits'
 import './admin.css'
 
 const sourceKinds: IntegrationKind[] = ['Vendor API', 'QR controller', 'IoT retrofit']
@@ -140,9 +142,9 @@ function FeedDetails({ shop, onClose }: { shop: Shop; onClose: () => void }) {
 export function AdminIntegrations() {
   const ws = useWorkspace((state) => state.ws)
   const [params, setParams] = useSearchParams()
-  const [query, setQuery] = useState('')
-  const [kind, setKind] = useState('')
-  const [status, setStatus] = useState('')
+  const [query, setQuery] = useKept('query', '')
+  const [kind, setKind] = useKept('kind', '')
+  const [status, setStatus] = useKept('status', '')
   const selected = ws.shops[params.get('shop') ?? '']
   const feeds = Object.values(ws.integrations).filter((feed) => {
     const shop = ws.shops[feed.shopId]
@@ -155,8 +157,8 @@ export function AdminIntegrations() {
     <Panel>
       <div className="admin-filters">
         <Field label="Find a feed"><input type="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Branch or area" /></Field>
-        <Field label="Integration type"><select value={kind} onChange={(event) => setKind(event.currentTarget.value)}><option value="">All sources</option>{sourceKinds.map((source) => <option key={source}>{source}</option>)}</select></Field>
-        <Field label="Connection status"><select value={status} onChange={(event) => setStatus(event.currentTarget.value)}><option value="">All connections</option><option value="connected">Connected</option><option value="stale">Stale</option><option value="offline">Offline</option></select></Field>
+        <Field label="Integration type"><Select value={kind} onChange={(event) => setKind(event.currentTarget.value)}><option value="">All sources</option>{sourceKinds.map((source) => <option key={source}>{source}</option>)}</Select></Field>
+        <Field label="Connection status"><Select value={status} onChange={(event) => setStatus(event.currentTarget.value)}><option value="">All connections</option><option value="connected">Connected</option><option value="stale">Stale</option><option value="offline">Offline</option></Select></Field>
       </div>
       {feeds.length ? <ScrollRegion label="Integration feeds"><table className="table admin-table">
         <caption className="sr-only">Integration feed health for {feeds.length} branches</caption>
@@ -178,7 +180,7 @@ export function AdminAlerts() {
   const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
   const flash = useWorkspace((state) => state.flash)
-  const [filter, setFilter] = useState('active')
+  const [filter, setFilter] = useKept('filter', 'active')
   const incidents = Object.values(ws.incidents).filter((record) => filter === 'all' || (filter === 'active' ? record.resolvedAt === undefined : record.resolvedAt !== undefined)).sort((a, b) => b.startedAt - a.startedAt)
 
   function run(command: Command, message: string) {
@@ -189,7 +191,7 @@ export function AdminAlerts() {
   return <div className="stack admin-page">
     <PageHeader title="Technical alerts" description="Review feed outages, acknowledge them and restore connections." actions={<ActionLink to="/admin/integrations" variant="secondary">Integrations</ActionLink>} />
     <Panel>
-      <div className="admin-alert-filter"><Field label="Incident status"><select value={filter} onChange={(event) => setFilter(event.currentTarget.value)}><option value="active">Active incidents</option><option value="resolved">Resolved incidents</option><option value="all">All incidents</option></select></Field></div>
+      <div className="admin-alert-filter"><Field label="Incident status"><Select value={filter} onChange={(event) => setFilter(event.currentTarget.value)}><option value="active">Active incidents</option><option value="resolved">Resolved incidents</option><option value="all">All incidents</option></Select></Field></div>
       {incidents.length ? <ScrollRegion label="Technical alerts"><table className="table admin-table">
         <thead><tr><th scope="col">Incident</th><th scope="col">Branch</th><th scope="col">Affected machines</th><th scope="col">Detected (MYT)</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
         <tbody>{incidents.map((incident) => <tr key={incident.id}>
@@ -258,9 +260,9 @@ function AddBranch() {
         <SectionHeading title="Branch and source" />
         <div className="admin-filters admin-form-filters">
           <Field label="Branch name"><input required maxLength={48} value={name} onChange={(event) => setName(event.currentTarget.value)} /></Field>
-          <Field label="Owner"><select value={ownerId} onChange={(event) => setOwnerId(event.currentTarget.value)}>{Object.values(ws.owners).map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></Field>
+          <Field label="Owner"><Select value={ownerId} onChange={(event) => setOwnerId(event.currentTarget.value)}>{Object.values(ws.owners).map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</Select></Field>
           <Field label="Area"><input required maxLength={48} value={area} onChange={(event) => setArea(event.currentTarget.value)} /></Field>
-          <Field label="Telemetry source"><select value={integration} onChange={(event) => setIntegration(event.currentTarget.value as IntegrationKind)}>{sourceKinds.map((source) => <option key={source}>{source}</option>)}</select></Field>
+          <Field label="Telemetry source"><Select value={integration} onChange={(event) => setIntegration(event.currentTarget.value as IntegrationKind)}>{sourceKinds.map((source) => <option key={source}>{source}</option>)}</Select></Field>
         </div>
       </Panel>
       <Panel>
@@ -268,7 +270,7 @@ function AddBranch() {
         <div className="admin-mapping-list">{machines.map((machine, index) => <fieldset key={index} className="admin-mapping">
           <legend>Machine {index + 1}</legend>
           <div className="admin-filters">
-            <Field label="Type"><select value={machine.type} onChange={(event) => updateMachine(index, { type: event.currentTarget.value as MachineType })}><option value="washer">Washer</option><option value="dryer">Dryer</option></select></Field>
+            <Field label="Type"><Select value={machine.type} onChange={(event) => updateMachine(index, { type: event.currentTarget.value as MachineType })}><option value="washer">Washer</option><option value="dryer">Dryer</option></Select></Field>
             <Field label="Capacity (kg)"><input type="number" required min="1" max="40" value={machine.capacityKg || ''} onChange={(event) => updateMachine(index, { capacityKg: Number(event.currentTarget.value) })} /></Field>
             <Field label="Price (RM)"><input type="number" required min="1" max="40" step="0.01" value={machine.price || ''} onChange={(event) => updateMachine(index, { price: Number(event.currentTarget.value) })} /></Field>
           </div>
@@ -289,9 +291,9 @@ function AddBranch() {
 export function AdminDirectory() {
   const { pathname } = useLocation()
   const ws = useWorkspace((state) => state.ws)
-  const [query, setQuery] = useState('')
-  const [ownerId, setOwnerId] = useState('')
-  const [service, setService] = useState('')
+  const [query, setQuery] = useKept('query', '')
+  const [ownerId, setOwnerId] = useKept('owner', '')
+  const [service, setService] = useKept('service', '')
   const shops = Object.values(ws.shops).filter((shop) => (!query.trim() || `${shop.name} ${shop.area}`.toLowerCase().includes(query.trim().toLowerCase()))
     && (!ownerId || ownerId === shop.ownerId) && (!service || Boolean(shop.counter) === (service === 'counter'))).sort((left, right) => left.name.localeCompare(right.name))
 
@@ -302,8 +304,8 @@ export function AdminDirectory() {
     <Panel>
       <div className="admin-filters">
         <Field label="Find a branch"><input type="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Branch or area" /></Field>
-        <Field label="Owner"><select value={ownerId} onChange={(event) => setOwnerId(event.currentTarget.value)}><option value="">All owners</option>{Object.values(ws.owners).map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></Field>
-        <Field label="Services"><select value={service} onChange={(event) => setService(event.currentTarget.value)}><option value="">All branches</option><option value="counter">Staffed drop-off available</option><option value="self">Self-service only</option></select></Field>
+        <Field label="Owner"><Select value={ownerId} onChange={(event) => setOwnerId(event.currentTarget.value)}><option value="">All owners</option>{Object.values(ws.owners).map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</Select></Field>
+        <Field label="Services"><Select value={service} onChange={(event) => setService(event.currentTarget.value)}><option value="">All branches</option><option value="counter">Staffed drop-off available</option><option value="self">Self-service only</option></Select></Field>
       </div>
       {shops.length ? <ScrollRegion label="Laundromat directory"><table className="table admin-table">
         <thead><tr><th scope="col">Branch</th><th scope="col">Owner</th><th scope="col">Services</th><th scope="col">Machines</th><th scope="col">Feed</th><th scope="col">Public listing</th></tr></thead>
@@ -324,7 +326,7 @@ export function AdminUsers() {
     <Panel>
       <SectionHeading title="Operator view" description="Choose whose branches the operator view shows." />
       <div className="admin-role-select">
-        <Field label="Active owner"><select value={ownerId} onChange={(event) => setOwner(event.currentTarget.value)}>{owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></Field>
+        <Field label="Active owner"><Select value={ownerId} onChange={(event) => setOwner(event.currentTarget.value)}>{owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</Select></Field>
         <ActionLink to="/operator/overview" variant="secondary">Open operator view</ActionLink>
       </div>
     </Panel>
@@ -339,7 +341,7 @@ export function AdminUsers() {
 
 const shortcuts = [
   { label: 'Compare availability', href: '/customer/explore', icon: Store },
-  { label: 'Track a cycle', href: '/customer/laundromats/loop-lagoon/machines/loop-lagoon-w02', icon: Timer },
+  { label: 'Add a wash to My Laundry', href: '/customer/laundromats/loop-lagoon/machines/loop-lagoon-w02', icon: Timer },
   { label: 'Report a fault', href: '/customer/reports/new?shop=loop-lagoon&machine=loop-lagoon-w01', icon: TriangleAlert },
   { label: 'Review usage', href: '/operator/analytics', icon: Activity },
   { label: 'Join a drop-off queue', href: '/customer/drop-off/loop-lagoon', icon: Users },
@@ -354,8 +356,8 @@ export function AdminControls() {
   const importSnapshot = useWorkspace((state) => state.importSnapshot)
   const storageStatus = useWorkspace((state) => state.storageStatus)
   const [params] = useSearchParams()
-  const [shopId, setShopId] = useState(params.get('shop') ?? 'loop-lagoon')
-  const [machineId, setMachineId] = useState(params.get('machine') ?? 'loop-lagoon-w02')
+  const [shopId, setShopId] = useKept('shop', params.get('shop') ?? 'loop-lagoon')
+  const [machineId, setMachineId] = useKept('machine', params.get('machine') ?? 'loop-lagoon-w02')
   const [advance, setAdvance] = useState(5)
   const [cycleMinutes, setCycleMinutes] = useState(18)
   const [confirm, setConfirm] = useState<'reset' | 'import' | null>(null)
@@ -365,7 +367,6 @@ export function AdminControls() {
   const machines = shop ? shopMachines(ws, shop.id) : []
   const machine = machines.find((record) => record.id === machineId) ?? machines[0]
   const state = machine ? machineState(ws, machine) : 'unknown'
-  const cycle = machine ? currentCycle(ws, machine) : undefined
   const feed = shop ? ws.integrations[shop.id] : undefined
   const queue = shop?.counter ? getQueueInfo(ws, shop) : null
   const canSimulate = ws.clockMode === 'presentation'
@@ -451,12 +452,11 @@ export function AdminControls() {
       <Panel>
         <SectionHeading title="Machine telemetry" description="Send an update for one machine." />
         <div className="admin-filters admin-machine-filters">
-          <Field label="Branch"><select value={shop?.id ?? ''} onChange={(event) => { setShopId(event.currentTarget.value); setMachineId('') }}>{shops.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</select></Field>
-          <Field label="Machine"><select value={machine?.id ?? ''} onChange={(event) => setMachineId(event.currentTarget.value)}>{machines.map((option) => <option key={option.id} value={option.id}>{option.label} · {option.capacityKg} kg</option>)}</select></Field>
+          <Field label="Branch"><Select value={shop?.id ?? ''} onChange={(event) => { setShopId(event.currentTarget.value); setMachineId('') }}>{shops.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}</Select></Field>
+          <Field label="Machine"><Select value={machine?.id ?? ''} onChange={(event) => setMachineId(event.currentTarget.value)}>{machines.map((option) => <option key={option.id} value={option.id}>{option.label} · {option.capacityKg} kg</option>)}</Select></Field>
         </div>
         {machine ? <>
           <div className="admin-selected-machine"><div><strong>{machine.label}</strong><span>{machine.id}</span></div><MachineBadge state={state} /><ActionLink to={machineHref(machine)} variant="ghost">View machine</ActionLink></div>
-          {cycle && machine.supportsSession && <div className="admin-session-code"><span>Session code</span><code>{cycle.code}</code></div>}
           <div className="admin-time-form">
             <Field label="Cycle length (min)"><input type="number" min="1" max="180" value={cycleMinutes || ''} onChange={(event) => setCycleMinutes(Number(event.currentTarget.value))} /></Field>
             <Button variant="primary" disabled={!canSimulate || state !== 'available' || cycleMinutes < 1 || cycleMinutes > 180} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'start', durationMinutes: cycleMinutes }, 'Cycle started.')}>Start cycle</Button>

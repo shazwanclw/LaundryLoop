@@ -69,8 +69,6 @@
 .admin-selected-machine { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; padding: 10px 11px; border-radius: 10px; background: #f3f6ff; }
 .admin-selected-machine > div { flex: 1 1 110px; }
 .admin-selected-machine > div span { display: block; margin-top: 3px; font-size: .76rem; color: var(--admin-muted); }
-.admin-session-code { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; margin-top: 10px; padding: 10px 12px; border: 1px solid #e0e7f7; border-radius: 9px; color: var(--admin-muted); font-size: .86rem; }
-.admin-session-code code { font-weight: 700; color: var(--admin-brand); letter-spacing: .065em; }
 .admin-mode-hint { margin: 9px 0 0; }
 .admin-file-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; position: relative; padding: 8px 13px; border: 1px solid #dce2f0; border-radius: 9px; background: #fff; color: #28344e; font-size: .9rem; font-weight: 680; cursor: pointer; }
 .admin-file-button:hover { background: #f2f6ff; }

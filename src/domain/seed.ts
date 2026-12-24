@@ -157,7 +157,6 @@ export function createSeed(): Workspace {
               ? 4 + (capacityKg - 8) * 0.25 + (index % 3) * 0.5
               : 3 + (capacityKg - 8) * 0.2,
           updatedAt: integrations[id].lastSeen,
-          supportsSession: index % 3 === 0 || (index % 3 === 1 && position % 2 === 0),
           supportsReadiness: index % 3 !== 2 || position % 2 === 0,
         }
         if (state === 'running') {
@@ -167,9 +166,6 @@ export function createSeed(): Workspace {
           cycles[cycleId] = {
             id: cycleId,
             machineId,
-            code: demoSession
-              ? 'LOOP-4281'
-              : `LOOP-${twoDigits(index + 1)}${type[0].toUpperCase()}${twoDigits(position)}`,
             startedAt: DEMO_START - (demoSession ? 22 : 6 + ((position * 3) % 18)) * MINUTE,
             endsAt: DEMO_START + (demoSession ? 8 : 10 + ((index * 7 + position * 3) % 26)) * MINUTE,
           }

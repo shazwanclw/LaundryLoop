@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test'
+import { pick } from './pick'
 
 test('a filtered washer search and comparison reflect a cycle starting', async ({ page }) => {
   await page.goto('/customer/overview')
   await page.getByRole('link', { name: '12 kg and up', exact: true }).click()
-  await expect(page.getByLabel('Minimum capacity')).toHaveValue('12')
-  await expect(page.getByLabel('Free now')).toBeChecked()
+  await expect(page).toHaveURL(/capacity=12/)
+  await expect(page.getByText('Washers · 12 kg and up · Free now · Open now')).toBeVisible()
   await page.getByRole('button', { name: 'Compare Lagoon Loop Laundry', exact: true }).click()
   await page.getByRole('button', { name: 'Compare Suds & Co. Studio', exact: true }).click()
   await page.getByRole('link', { name: 'Compare shops', exact: true }).click()
@@ -14,7 +15,7 @@ test('a filtered washer search and comparison reflect a cycle starting', async (
     .first()
   await expect(count).toHaveText('3 of 6')
   await page.goto('/admin/controls')
-  await page.getByRole('combobox', { name: 'Machine', exact: true }).selectOption('loop-lagoon-w01')
+  await pick(page, 'Machine', /^Washer 01/)
   await page.getByRole('button', { name: 'Start cycle', exact: true }).click()
   await page.goto('/customer/compare')
   await expect(count).toHaveText('2 of 6')
@@ -55,13 +56,10 @@ test('a customer can inspect matching washers and then see every machine at the 
   await page.goto('/customer/overview')
   await page.getByRole('link', { name: '12 kg and up' }).click()
   await page.getByRole('link', { name: 'View machines' }).first().click()
-  await expect(page.getByLabel('Machine type', { exact: true })).toHaveValue('washer')
-  await expect(page.getByLabel('Minimum capacity')).toHaveValue('12')
-  await expect(page.getByLabel('Machine status')).toHaveValue('available')
+  const filter = page.getByRole('button', { name: /^Filter machines/ })
+  await expect(filter).toHaveAccessibleName('Filter machines, 3 on')
   await page.getByRole('button', { name: 'Show all machines' }).click()
-  await expect(page.getByLabel('Machine type', { exact: true })).toHaveValue('any')
-  await expect(page.getByLabel('Minimum capacity')).toHaveValue('0')
-  await expect(page.getByLabel('Machine status')).toHaveValue('any')
+  await expect(filter).toHaveAccessibleName('Filter machines')
 })
 
 test('nearby shops show the same quieter hour as their all-days chart', async ({ page }) => {
@@ -144,7 +142,7 @@ test('Find laundry lists shops only and old machine links lead there', async ({ 
   await expect(page.getByRole('heading', { name: 'Find laundry', level: 1 })).toBeVisible()
   await expect(page.getByRole('main').getByRole('link', { name: 'Machines', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Filters', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Machine type', exact: true }).selectOption('dryer')
+  await pick(page, 'Machine type', 'Dryer')
   await page.getByRole('checkbox', { name: 'Free now' }).click()
   await expect(page).toHaveURL(/type=dryer/)
   await expect(page).toHaveURL(/state=available/)
@@ -165,4 +163,121 @@ test('the phone map keeps the chosen pin and the shop card in step', async ({ pa
   await expect(lagoon).toHaveAttribute('aria-pressed', 'false')
   await page.getByRole('button', { name: 'List' }).click()
   await expect(page).not.toHaveURL(/view=map/)
+})
+
+test('the machine filter applies at once, survives a tap outside and undoes on Cancel', async ({ page }) => {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 700 })
+    await page.goto('/customer/laundromats/loop-lagoon')
+    const cards = page.locator('.discovery-machine-card')
+    await expect(cards).toHaveCount(10)
+    const open = page.getByRole('button', { name: /^Filter machines/ })
+    await open.click()
+    const popup = page.getByRole('dialog', { name: 'Filter machines' })
+    const box = (await popup.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(width)
+    expect(box.y + box.height).toBeLessThanOrEqual(700)
+    await popup.getByRole('group', { name: 'Type' }).getByRole('radio', { name: 'Dryers' }).check()
+    await expect(cards).toHaveCount(4)
+    await page.mouse.click(4, 4)
+    await expect(popup).toHaveCount(0)
+    await expect(cards).toHaveCount(4)
+    await open.click()
+    await popup.getByRole('group', { name: 'Status' }).getByRole('radio', { name: 'Available' }).check()
+    await expect(cards).toHaveCount(1)
+    await popup.getByRole('button', { name: 'Cancel' }).click()
+    await expect(cards).toHaveCount(4)
+    await open.click()
+    await popup.getByRole('group', { name: 'Type' }).getByRole('radio', { name: 'Any' }).check()
+    await popup.getByRole('button', { name: 'OK' }).click()
+    await expect(cards).toHaveCount(10)
+    await expect(open).toBeFocused()
+  }
+})
+
+test('shop actions fit one row with Report at the right edge', async ({ page }) => {
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const [shop, actions] of [['loop-lagoon', 3], ['shop-04', 2]] as const) {
+      await page.goto(`/customer/laundromats/${shop}`)
+      const row = page.locator('.pill-actions')
+      await expect(row.locator('.button')).toHaveCount(actions)
+      const fit = await row.evaluate((element) => {
+        const last = element.lastElementChild!.getBoundingClientRect()
+        const box = element.getBoundingClientRect()
+        return { overflow: element.scrollWidth - element.clientWidth, gap: Math.round(box.right - last.right) }
+      })
+      expect(fit).toEqual({ overflow: 0, gap: 0 })
+      await expect(row.getByRole('link', { name: 'Report' })).toBeVisible()
+      await expect(page.getByRole('main')).not.toContainText(/Compare|Updated|Vendor API/)
+    }
+  }
+})
+
+test('dropdown menus stay on the screen and work from the keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/customer/explore')
+  const sort = page.getByRole('combobox', { name: 'Sort laundromats' })
+  await sort.click()
+  const menu = page.getByRole('listbox')
+  const box = (await menu.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(8)
+  expect(box.x + box.width).toBeLessThanOrEqual(312)
+  expect(box.y + box.height).toBeLessThanOrEqual(640)
+  await page.mouse.click(5, 5)
+  await expect(menu).toHaveCount(0)
+  await expect(sort).toHaveText('Nearest first')
+  await sort.press('ArrowDown')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await expect(sort).toHaveText('Soonest estimated finish')
+  await sort.press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(sort).toBeFocused()
+})
+
+test('back returns to the same place in Find laundry with its sorting, page and filters', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/customer/explore')
+  await pick(page, 'Sort laundromats', 'Lowest price')
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await page.evaluate(() => window.scrollTo(0, 1300))
+  const card = page.locator('.place').nth(4)
+  const name = await card.getByRole('heading').innerText()
+  await card.getByRole('link', { name: 'View shop' }).click()
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await page.getByRole('button', { name: 'Shop info' }).click()
+  await page.getByRole('link', { name: 'Report an issue' }).click()
+  await page.getByRole('link', { name: 'Cancel' }).click()
+  await expect(page.getByRole('button', { name: 'Shop info' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('link', { name: 'Back to Find laundry' }).click()
+  await expect(page.getByRole('combobox', { name: 'Sort laundromats' })).toHaveText('Lowest price')
+  await expect(page.getByText('9–16 of 30')).toBeVisible()
+  await expect(card.getByRole('heading')).toHaveText(name)
+  await expect(card.getByRole('link', { name: 'View shop' })).toBeInViewport()
+})
+
+test('back restores Home, its sideways rows and the shops viewed on the way', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/customer/overview')
+  await expect(page.getByText('Shops you open or use will show up here.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /pause|play/i })).toHaveCount(0)
+  await page.evaluate(() => {
+    window.scrollTo(0, 300)
+    document.querySelector('.nearby-grid')!.scrollLeft = 296
+  })
+  const second = page.locator('.nearby-grid article').nth(1)
+  const name = await second.getByRole('heading').innerText()
+  // A real press would let Playwright scroll the page first.
+  await second.getByRole('link').dispatchEvent('click')
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+  await page.goBack()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(300)
+  expect(await page.evaluate(() => document.querySelector('.nearby-grid')!.scrollLeft)).toBe(296)
+  const recent = page.getByRole('region', { name: 'Recently viewed' })
+  await expect(recent.getByRole('link')).toHaveCount(1)
+  await expect(recent.getByRole('link', { name })).toBeVisible()
 })

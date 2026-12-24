@@ -268,7 +268,7 @@
 .laundry-tabs a[aria-current='page'] { color: #1735bf; border-bottom-color: #1735bf; }
 .laundry-tabs span { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; display: inline-grid; place-items: center; background: #1e40ca; color: #fff; font-size: .74rem; font-weight: 800; }
 
-.dropoff-browse-results select { max-width: 100%; min-height: 44px; }
+.dropoff-browse-results .select { max-width: 100%; min-height: 44px; }
 
 /* Drop-off counters: photo first, services as tags */
 .activity-counter-card { display: flex; flex-direction: column; gap: 8px; }
@@ -278,6 +278,16 @@
 .counter-line { color: var(--muted); font-size: .93rem; }
 .counter-hours { display: flex; align-items: center; gap: 6px; }
 .counter-hours[data-open='true'] { color: var(--brand); font-weight: 600; }
-.activity-counter-services { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
-.activity-counter-services li { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 99px; color: var(--brand); background: #e7edff; font-size: .86rem; font-weight: 700; }
 .activity-counter-card .activity-card-footer { margin-top: auto; }
+.laundry-card { display: grid; min-width: 0; scroll-margin-block: 90px; }
+.laundry-line { color: var(--activity-ink); font-size: 1.02rem; font-weight: 600; }
+.laundry-alerts { display: grid; border: 1px solid var(--activity-line); border-radius: 16px; overflow: hidden; }
+.laundry-alerts h4 { padding: 12px 14px 4px; font-size: .86rem; color: var(--activity-muted); letter-spacing: 0; }
+.laundry-alerts > :is(label, button) { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 8px 14px; border: 0; color: var(--activity-ink); background: none; font: inherit; font-size: .95rem; font-weight: 620; text-align: left; cursor: pointer; }
+.laundry-alerts > * + :is(label, button) { border-top: 1px solid var(--activity-line); }
+.laundry-alerts > h4 + label { border-top: 0; }
+.laundry-alerts > :is(label, button) > svg:first-child { color: var(--activity-brand); }
+.laundry-alerts > button > svg:last-child { color: var(--activity-muted); }
+.laundry-alerts small { display: block; margin-top: 1px; color: var(--activity-muted); font-size: .84rem; font-weight: 550; }
+.laundry-muted { padding: 10px 14px; border-top: 1px solid var(--activity-line); color: #6b3a05; background: #fff6e6; font-size: .86rem; }
+.laundry-muted a { font-weight: 750; text-decoration: underline; text-underline-offset: .16em; }

@@ -7,7 +7,7 @@ import { Cover, PageHeader, Panel, SectionHeading } from '../ui'
 const choices: { category: Category; icon: LucideIcon; title: string; detail: string }[] = [
   { category: 'cycle', icon: BellRing, title: 'Cycle finished', detail: 'Your washer or dryer is done, or your timer has ended.' },
   { category: 'queue', icon: UsersRound, title: 'Queue turn', detail: 'Your drop-off ticket is called or your laundry is ready to collect.' },
-  { category: 'availability', icon: CircleCheck, title: 'Machine available', detail: 'A machine you follow is free again.' },
+  { category: 'availability', icon: CircleCheck, title: 'Machine available', detail: 'A machine in My Laundry is free again.' },
   { category: 'maintenance', icon: Wrench, title: 'Repair updates', detail: 'Progress on a problem you reported.' },
   { category: 'promo', icon: Tag, title: 'Offers and tips', detail: 'An evening note when a nearby shop has machines free.' },
 ]

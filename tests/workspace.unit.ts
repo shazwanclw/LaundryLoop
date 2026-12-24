@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyCommand } from '../src/domain/commands'
+import { customerActivity, laundryTimer } from '../src/domain/activity'
 import { createSeed, DEMO_AFTER } from '../src/domain/seed'
 import {
   CUSTOMER_ID,
@@ -51,33 +52,73 @@ describe('LaundryLoop workspace', () => {
     expect(getQueueInfo(offline, offline.shops[lagoon]).status).toBe('open')
   })
 
-  it('rejects a wrong session code and emits just one verified completion alert', () => {
-    const seed = createSeed()
-    expect(
-      applyCommand(seed, { type: 'track-cycle', machineId: running, code: 'WRONG' }, 'owner-01').result
-        .ok,
-    ).toBe(false)
-    const tracked = change(seed, { type: 'track-cycle', machineId: running, code: 'LOOP-4281' })
-    const withAlerts = change(tracked, {
-      type: 'tracking-alerts',
-      id: Object.keys(tracked.tracking)[0],
-      enabled: true,
-    })
-    const completed = change(withAlerts, { type: 'advance-time', minutes: 15 })
+  it('adds any machine once and emits just one completion alert', () => {
+    const added = change(createSeed(), { type: 'add-laundry', machineId: running })
+    const again = change(added, { type: 'add-laundry', machineId: running })
+    expect(Object.keys(again.tracking)).toHaveLength(1)
+    const completed = change(again, { type: 'advance-time', minutes: 15 })
     const later = change(completed, { type: 'advance-time', minutes: 1 })
     const alerts = Object.values(later.notifications).filter(
       (n) => n.category === 'cycle' && n.role === 'customer',
     )
-    expect(alerts).toHaveLength(1)
+    expect(alerts.filter((n) => n.id.endsWith(':complete'))).toHaveLength(1)
     expect(alerts[0].href).toMatch(/^\/customer\/my-laundry\?session=/)
     expect(Object.values(later.tracking)[0].completedAt).toBeDefined()
+  })
+
+  it('gives a free machine its timer once it starts', () => {
+    const added = change(createSeed(), { type: 'add-laundry', machineId: ready })
+    const item = (ws: Workspace) => Object.values(ws.tracking)[0]
+    expect(laundryTimer(added, item(added))).toBeUndefined()
+    const started = change(added, { type: 'simulate-machine', machineId: ready, action: 'start', durationMinutes: 20 })
+    expect(laundryTimer(started, item(started))?.endsAt).toBe(started.now + 20 * 60_000)
+    const done = change(started, { type: 'advance-time', minutes: 21 })
+    expect(item(done).completedAt).toBeDefined()
+    expect(customerActivity(done).finished).toHaveLength(1)
+  })
+
+  it('sends a picked reminder once and lets one machine override the usual early warning', () => {
+    let ws = change(createSeed(), { type: 'add-laundry', machineId: running })
+    const id = Object.keys(ws.tracking)[0]
+    ws = change(ws, { type: 'laundry-alerts', id, alerts: false, remindBefore: 5, remindIn: 2 })
+    expect(applyCommand(ws, { type: 'laundry-alerts', id, remindIn: 500 }, 'owner-01').result.ok).toBe(false)
+    for (let minute = 0; minute < 10; minute++) ws = change(ws, { type: 'advance-time', minutes: 1 })
+    const sent = Object.keys(ws.notifications).filter((key) => key.includes(id))
+    expect(sent.filter((key) => key.startsWith('picked:'))).toHaveLength(1)
+    expect(sent.filter((key) => key.startsWith('early:'))).toHaveLength(1)
+    expect(sent.filter((key) => key.endsWith(':complete'))).toHaveLength(0)
+  })
+
+  it('announces a machine once however it becomes free', () => {
+    let ws = change(createSeed(), { type: 'add-laundry', machineId: running })
+    ws = change(ws, { type: 'toggle-follow', machineId: running })
+    ws = change(ws, { type: 'simulate-machine', machineId: running, action: 'finish' })
+    ws = change(ws, { type: 'simulate-machine', machineId: running, action: 'ready' })
+    ws = change(ws, { type: 'set-integration', shopId: lagoon, connected: false })
+    ws = change(ws, { type: 'set-integration', shopId: lagoon, connected: true })
+    expect(Object.values(ws.notifications).filter((item) => item.category === 'availability')).toHaveLength(1)
+    expect(ws.follows).toEqual([])
+  })
+
+  it('keeps items saved before codes were removed', () => {
+    const ws = createSeed()
+    const cycleId = ws.machines[running].cycleId!
+    Object.assign(ws.cycles[cycleId], { code: 'LOOP-4281' })
+    const { startedAt, endsAt } = ws.cycles[cycleId]
+    ws.tracking['T-001'] = { id: 'T-001', machineId: running, kind: 'verified', cycleId, startedAt, endsAt, alerts: true }
+    ws.tracking['T-002'] = { id: 'T-002', machineId: ready, kind: 'reminder', startedAt: ws.now, endsAt: ws.now + 60_000, alerts: true }
+    expect(customerActivity(ws).running).toHaveLength(2)
+    expect(laundryTimer(ws, ws.tracking['T-001'])?.endsAt).toBe(endsAt)
+    const later = change(ws, { type: 'advance-time', minutes: 10 })
+    expect(customerActivity(later).finished).toHaveLength(2)
+    expect(Object.keys(later.notifications)).toContain('reminder:T-002:due')
   })
 
   it('warns the customer early, once, for the lead time they chose', () => {
     const early = (remindBefore: number) => {
       const seed = createSeed()
       const set = change(seed, { type: 'save-preferences', preferences: { ...seed.preferences, remindBefore } })
-      const tracked = change(set, { type: 'track-cycle', machineId: running, code: 'LOOP-4281' })
+      const tracked = change(set, { type: 'add-laundry', machineId: running })
       const near = change(tracked, { type: 'advance-time', minutes: 4 })
       const later = change(near, { type: 'advance-time', minutes: 1 })
       return Object.values(later.notifications).filter((item) => item.id.startsWith('early:'))
@@ -92,7 +133,7 @@ describe('LaundryLoop workspace', () => {
       const seed = createSeed()
       const alerts = off ? { ...seed.preferences.alerts, [off]: false } : seed.preferences.alerts
       let ws = change(seed, { type: 'save-preferences', preferences: { ...seed.preferences, alerts } })
-      ws = change(ws, { type: 'track-cycle', machineId: running, code: 'LOOP-4281' })
+      ws = change(ws, { type: 'add-laundry', machineId: running })
       ws = change(ws, { type: 'join-queue', shopId: 'shop-07', serviceId: 'wash-fold', bags: 1 })
       const owner = ws.shops['shop-07'].ownerId
       ws = applyCommand(ws, { type: 'queue-action', shopId: 'shop-07', action: 'call-next' }, owner).workspace

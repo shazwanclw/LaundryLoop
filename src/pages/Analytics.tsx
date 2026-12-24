@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Activity, CalendarClock, ChartNoAxesColumnIncreasing, CircleAlert, Clock3, Download, WashingMachine, Wrench } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -7,7 +7,9 @@ import type { UsageAnalytics } from '../domain/analytics'
 import { fmtDate, minutesLabel, ownedShops } from '../domain/selectors'
 import type { MachineType } from '../domain/types'
 import { useWorkspace } from '../store'
+import { Select } from '../Select'
 import { ActionLink, Badge, Button, EmptyState, Field, PageHeader, Panel, SectionHeading, ScrollRegion } from '../ui'
+import { useKept } from '../visits'
 import './analytics.css'
 
 const day = 86_400_000
@@ -48,9 +50,9 @@ function downloadAnalytics(analytics: UsageAnalytics, from: string, to: string) 
 
 function MachineTypeFilter({ machineType, change }: { machineType: TypeFilter; change: (type: TypeFilter) => void }) {
   return <Field label="Machine type">
-    <select value={machineType} onChange={(event) => change(event.currentTarget.value as TypeFilter)}>
+    <Select value={machineType} onChange={(event) => change(event.currentTarget.value as TypeFilter)}>
       {machineOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-    </select>
+    </Select>
   </Field>
 }
 
@@ -139,11 +141,11 @@ export function OperatorAnalytics() {
   const ownerId = useWorkspace((state) => state.ownerId)
   const branchId = useWorkspace((state) => state.branchId)
   const setBranch = useWorkspace((state) => state.setBranch)
-  const [range, setRange] = useState<DateRange>('7')
-  const [machineType, setMachineType] = useState<TypeFilter>('all')
-  const [selectedMachine, setSelectedMachine] = useState('')
+  const [range, setRange] = useKept<DateRange>('range', '7')
+  const [machineType, setMachineType] = useKept<TypeFilter>('type', 'all')
+  const [selectedMachine, setSelectedMachine] = useKept('machine', '')
   const today = analyticsDate(ws.now)
-  const [custom, setCustom] = useState({ from: analyticsDate(ws.now - 6 * day), to: today })
+  const [custom, setCustom] = useKept('custom', { from: analyticsDate(ws.now - 6 * day), to: today })
   const from = range === 'custom' ? custom.from : analyticsDate(ws.now - (range === 'today' ? 0 : (Number(range) - 1) * day))
   const to = range === 'custom' ? custom.to : today
   const dateError = range === 'custom' && (!from || !to || from < earliestHistoryDate || from > to || to > today)
@@ -174,22 +176,22 @@ export function OperatorAnalytics() {
     <Panel className="analytics-filters">
       <div className="analytics-filter-grid">
         <Field label="Analytics branch">
-          <select value={branch?.id ?? ''} onChange={(event) => setBranch(event.currentTarget.value)}>
+          <Select value={branch?.id ?? ''} onChange={(event) => setBranch(event.currentTarget.value)}>
             <option value="">All owned branches</option>
             {branches.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-          </select>
+          </Select>
         </Field>
         <Field label="Date range">
-          <select value={range} onChange={(event) => setRange(event.currentTarget.value as DateRange)}>
+          <Select value={range} onChange={(event) => setRange(event.currentTarget.value as DateRange)}>
             <option value="today">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="custom">Custom range</option>
-          </select>
+          </Select>
         </Field>
         <MachineTypeFilter machineType={machineType} change={setMachineType} />
         <Field label="Machine">
-          <select value={machineId} onChange={(event) => setSelectedMachine(event.currentTarget.value)}>
+          <Select value={machineId} onChange={(event) => setSelectedMachine(event.currentTarget.value)}>
             <option value="">All matching machines</option>
             {machines.map((machine) => <option key={machine.id} value={machine.id}>{branch ? machine.label : `${ws.shops[machine.shopId].name} · ${machine.label}`}</option>)}
-          </select>
+          </Select>
         </Field>
         {range === 'custom' && <>
           <Field label="From date"><input type="date" min={earliestHistoryDate} max={custom.to || today} value={custom.from} onChange={(event) => setCustom({ ...custom, from: event.currentTarget.value })} /></Field>

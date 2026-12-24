@@ -1,14 +1,16 @@
 import {
+  AlarmClock,
   ArrowRight,
-  Bell,
   BellRing,
   Camera,
   Check,
   ChevronRight,
   CircleAlert,
+  CircleCheck,
   ClipboardList,
   Clock3,
   MapPin,
+  Plus,
   SlidersHorizontal,
   Ticket,
   Users,
@@ -41,6 +43,7 @@ import {
   ticketStatusLabels,
 } from '../domain/selectors'
 import type {
+  Command,
   CounterState,
   DropOffOrder,
   FaultReport,
@@ -53,13 +56,15 @@ import type {
   WeeklyHours,
   Workspace,
 } from '../domain/types'
-import { customerActivity, linkedReportCase } from '../domain/activity'
+import { customerActivity, laundryOf, laundryTimer, linkedReportCase } from '../domain/activity'
 import { useWorkspace } from '../store'
+import { Select } from '../Select'
 import {
   ActionLink,
   Badge,
   BrowseSearch,
   Button,
+  Choices,
   Cover,
   Dialog,
   EmptyState,
@@ -73,6 +78,8 @@ import {
   SectionHeading,
   useMediaQuery,
 } from '../ui'
+import { BackLink, cameBack, useKept } from '../visits'
+import { useRememberShop } from '../recentShops'
 import { shopPhoto } from '../shopPhoto'
 import './activity.css'
 
@@ -86,7 +93,7 @@ const statusDescriptions: Record<MachineState, string> = {
   available:
     'This machine is free now. Start it at the shop.',
   'in-use':
-    'A cycle is running. Link your own session with its receipt code, or follow availability for a later visit.',
+    'A cycle is running. Add it to My Laundry to follow the timer and get a reminder.',
   'cycle-finished': 'The cycle has finished. This machine will show as available once readiness is confirmed.',
   'out-of-service': 'This machine is out of service. Check nearby alternatives.',
   unknown:
@@ -110,10 +117,6 @@ function countdown(milliseconds: number) {
 
 function elapsedPercent(start: number, end: number, now: number) {
   return Math.round(Math.min(100, Math.max(0, ((now - start) / Math.max(1, end - start)) * 100)))
-}
-
-function activeTracking(tracking: Tracking) {
-  return tracking.completedAt === undefined && tracking.stoppedAt === undefined
 }
 
 function machineIcon(type: Machine['type'], size = 20) {
@@ -155,11 +158,8 @@ export function CustomerMachine() {
   const dispatch = useWorkspace((state) => state.dispatch)
   const flash = useWorkspace((state) => state.flash)
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<'track' | 'reminder' | null>(null)
-  const [value, setValue] = useState('')
-  const [error, setError] = useState('')
-  const trackingErrorId = useId()
   const machine = machineId ? ws.machines[machineId] : undefined
+  useRememberShop(machine?.shopId)
   const shop = shopId ? ws.shops[shopId] : undefined
 
   if (!shop || !machine || machine.shopId !== shop.id) {
@@ -176,17 +176,9 @@ export function CustomerMachine() {
   const cycle = currentCycle(ws, machine)
   const runningEstimate =
     state === 'in-use' && machine.supportsTimer && cycle && cycle.endsAt > ws.now ? cycle : undefined
-  const tracking = Object.values(ws.tracking).find(
-    (item) =>
-      item.machineId === machine.id &&
-      item.cycleId === cycle?.id &&
-      item.kind === 'verified' &&
-      activeTracking(item),
-  )
-  const followed = ws.follows.includes(machine.id)
+  const mine = laundryOf(ws, machine)
   const myReport = customerActivity(ws).openReports.find((report) => report.machineId === machine.id)
   const myReportStatus = myReport ? (linkedReportCase(ws, myReport).current?.status ?? 'pending') : undefined
-  const feed = ws.integrations[shop.id]
   const updateTime = observedAt(ws, machine)
   const opening = getHoursInfo(shop.hours, ws.now)
   const description =
@@ -194,34 +186,15 @@ export function CustomerMachine() {
       ? `The machine is ready. ${opening.nextOpening ? `The shop next opens ${opening.nextOpening}.` : 'See shop opening hours before visiting.'}`
       : statusDescriptions[state]
 
-  function openDialog(next: 'track' | 'reminder') {
-    setDialog(next)
-    setValue(next === 'reminder' ? '30' : '')
-    setError('')
-  }
-
-  function saveTracking(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!machine || !dialog) return
-    const result = dispatch(
-      dialog === 'track'
-        ? { type: 'track-cycle', machineId: machine.id, code: value.trim() }
-        : { type: 'set-reminder', machineId: machine.id, minutes: Number(value) },
-    )
+  function addToLaundry() {
+    if (!machine) return
+    const result = dispatch({ type: 'add-laundry', machineId: machine.id })
     if (!result.ok) {
-      setError(result.error)
+      flash(result.error, 'error')
       return
     }
-    setDialog(null)
-    flash(dialog === 'track' ? 'Laundry session linked' : 'Reminder set')
-    navigate(result.id ? `${MY_LAUNDRY}?session=${encodeURIComponent(result.id)}` : MY_LAUNDRY)
-  }
-
-  function followMachine() {
-    if (!machine) return
-    const result = dispatch({ type: 'toggle-follow', machineId: machine.id })
-    if (result.ok) flash(followed ? 'Availability alert removed' : 'Availability alert set')
-    else flash(result.error, 'error')
+    flash('Added to My Laundry')
+    navigate(`${MY_LAUNDRY}?session=${encodeURIComponent(result.id ?? '')}`)
   }
 
   return (
@@ -281,39 +254,22 @@ export function CustomerMachine() {
                 <dt>Last observed</dt>
                 <dd>{ageLabel(ws.now, updateTime)}</dd>
               </div>
-              <div>
-                <dt>Status source</dt>
-                <dd>{feed?.kind ?? 'Unconfirmed'}</dd>
-              </div>
             </dl>
           </div>
         </Panel>
         <Panel className="activity-side-panel">
-          <SectionHeading title="Your next step" />
           <div className="activity-actions">
-            {tracking && (
-              <ActionLink to={`${MY_LAUNDRY}?session=${encodeURIComponent(tracking.id)}`} variant="primary">
-                View my session
+            {mine ? (
+              <ActionLink to={`${MY_LAUNDRY}?session=${encodeURIComponent(mine.id)}`} variant="primary">
+                <Check size={18} aria-hidden="true" /> See it in My Laundry
               </ActionLink>
-            )}
-            {!tracking && state === 'in-use' && machine.supportsSession && cycle && (
-              <Button type="button" variant="primary" onClick={() => openDialog('track')}>
-                Track my laundry
-              </Button>
-            )}
-            {(state === 'in-use' || state === 'unknown') && (
-              <Button type="button" variant="secondary" onClick={() => openDialog('reminder')}>
-                <Clock3 size={16} /> Set an estimated reminder
-              </Button>
-            )}
-            {(state === 'in-use' || state === 'cycle-finished' || followed) && (
-              <Button type="button" variant="secondary" aria-pressed={followed} onClick={followMachine}>
-                {followed ? <BellRing size={16} /> : <Bell size={16} />}{' '}
-                {followed ? 'Stop following availability' : 'Notify when available'}
+            ) : (
+              <Button type="button" variant="primary" onClick={addToLaundry}>
+                <Plus size={18} aria-hidden="true" /> Add to my laundry
               </Button>
             )}
             {state === 'available' ? (
-              <ActionLink to={shopHref(shop.id)} variant="primary">
+              <ActionLink to={shopHref(shop.id)} variant="secondary">
                 <MapPin size={16} /> View shop
               </ActionLink>
             ) : (
@@ -331,227 +287,299 @@ export function CustomerMachine() {
           </div>
         </Panel>
       </div>
-      {dialog && (
-        <Dialog
-          title={dialog === 'track' ? 'Track my laundry' : 'Set an estimated reminder'}
-          description={
-            dialog === 'track'
-              ? 'Enter the code from your machine receipt.'
-              : 'A personal timer reminds you to check the machine at the time you choose.'
-          }
-          onClose={() => setDialog(null)}
-        >
-          <form className="activity-form" onSubmit={saveTracking}>
-            {dialog === 'track' ? (
-              <Field label="Session code">
-                <input
-                  value={value}
-                  onChange={(event) => {
-                    setValue(event.target.value)
-                    setError('')
-                  }}
-                  placeholder="e.g. LOOP-1234"
-                  autoComplete="off"
-                  autoFocus
-                  aria-invalid={Boolean(error)}
-                  aria-describedby={error ? trackingErrorId : undefined}
-                  required
-                  maxLength={32}
-                />
-              </Field>
-            ) : (
-              <Field label="Remind me in minutes" hint="Enter 1 to 180 minutes.">
-                <input
-                  type="number"
-                  min={1}
-                  max={180}
-                  autoFocus
-                  aria-invalid={Boolean(error)}
-                  aria-describedby={error ? trackingErrorId : undefined}
-                  required
-                  value={value}
-                  onChange={(event) => {
-                    setValue(event.target.value)
-                    setError('')
-                  }}
-                />
-              </Field>
-            )}
-            {error && (
-              <p className="activity-error" role="alert" id={trackingErrorId}>
-                {error}
-              </p>
-            )}
-            <div className="activity-form-actions">
-              <Button type="button" variant="secondary" onClick={() => setDialog(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary">
-                {dialog === 'track' ? 'Link session' : 'Set reminder'}
-              </Button>
-            </div>
-          </form>
-        </Dialog>
-      )}
     </div>
   )
 }
 
-function SessionCard({ tracking, focused, onStop }: { tracking: Tracking; focused: boolean; onStop: () => void }) {
+const laundryStatus: Record<MachineState, string> = {
+  available: 'Free now. The timer starts when the machine does.',
+  'in-use': 'Running. This machine doesn’t share a finish time, so set your own reminder.',
+  'cycle-finished': 'Finished and ready to collect.',
+  'out-of-service': 'Out of service right now.',
+  unknown: 'We can’t check this machine right now.',
+}
+
+/** What the reminder row says is set, in a few words. */
+function reminderSummary(item: Tracking, lead: number) {
+  const parts = []
+  if (lead) parts.push(`${lead} min before the end`)
+  if (item.remindAt !== undefined) parts.push(`at ${fmtTime(item.remindAt)}`)
+  if (item.kind === 'reminder' && item.completedAt === undefined) parts.push(`at ${fmtTime(item.endsAt)}`)
+  return parts.length ? parts.join(', ').replace(/^at/, 'At') : 'Off'
+}
+
+const remindChoices = [
+  { value: 0, label: 'Off' },
+  { value: 5, label: '5 min' },
+  { value: 10, label: '10 min' },
+  { value: 15, label: '15 min' },
+] as const
+
+/** One item's reminders: before the cycle ends, and at a time the customer picks. */
+function ReminderSheet({ item, lead, onClose }: { item: Tracking; lead: number; onClose: () => void }) {
   const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
   const flash = useWorkspace((state) => state.flash)
-  const machine = ws.machines[tracking.machineId]
-  const shop = machine ? ws.shops[machine.shopId] : undefined
-  const active = activeTracking(tracking)
-  const notifiedCompletion = tracking.completedAt !== undefined && tracking.kind === 'verified'
-  const cycle = machine ? currentCycle(ws, machine) : undefined
-  const estimatedTime =
-    tracking.kind === 'reminder' ||
-    (machine && machine.supportsTimer && machineState(ws, machine) === 'in-use' && cycle?.id === tracking.cycleId)
-  const remaining = tracking.endsAt - ws.now
+  const machine = ws.machines[item.machineId]
+  const set = item.remindAt === undefined ? '' : String(Math.max(1, Math.ceil((item.remindAt - ws.now) / ONE_MINUTE)))
+  const [before, setBefore] = useState(lead)
+  const [minutes, setMinutes] = useState(set)
+  const [error, setError] = useState('')
+  const errorId = useId()
+  const beforeEnd = item.completedAt === undefined && machine.supportsTimer
 
-  if (!machine || !shop) return null
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const result = dispatch({
+      type: 'laundry-alerts',
+      id: item.id,
+      remindBefore: beforeEnd && before !== lead ? before : undefined,
+      remindIn: minutes === set ? undefined : minutes ? Number(minutes) : null,
+    })
+    if (!result.ok) {
+      setError(result.error)
+      return
+    }
+    flash('Reminder saved')
+    onClose()
+  }
 
-  function changeAlert(enabled: boolean) {
-    const result = dispatch({ type: 'tracking-alerts', id: tracking.id, enabled })
-    if (result.ok) flash(enabled ? 'In-app alert enabled' : 'In-app alert turned off')
+  return (
+    <Dialog
+      title="Estimated reminder"
+      description={`${machine.label} · ${ws.shops[machine.shopId].name}`}
+      className="sheet"
+      onClose={onClose}
+    >
+      <form className="activity-form" noValidate onSubmit={save}>
+        {beforeEnd && (
+          <Choices label="Before the cycle ends" options={remindChoices} value={before} onChange={setBefore} />
+        )}
+        <Choices
+          label={beforeEnd ? 'And at a time I pick' : 'Remind me in'}
+          options={[
+            { value: '', label: 'Off' },
+            ...['10', '20', '30', '45', '60'].map((value) => ({ value, label: `In ${value} min` })),
+          ]}
+          value={minutes}
+          onChange={(value) => {
+            setMinutes(value)
+            setError('')
+          }}
+        />
+        <Field label="Or type the minutes">
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={180}
+            placeholder="1 to 180"
+            value={minutes}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => {
+              setMinutes(event.target.value)
+              setError('')
+            }}
+          />
+        </Field>
+        {error && (
+          <p className="activity-error" role="alert" id={errorId}>
+            {error}
+          </p>
+        )}
+        <div className="activity-form-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary">
+            Save
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+/** Every notification choice for one machine on the list. Switches save as soon as they are tapped. */
+function LaundryAlerts({ item }: { item: Tracking }) {
+  const ws = useWorkspace((state) => state.ws)
+  const dispatch = useWorkspace((state) => state.dispatch)
+  const flash = useWorkspace((state) => state.flash)
+  const [editing, setEditing] = useState(false)
+  const { alerts, remindBefore = 0 } = ws.preferences
+  const machine = ws.machines[item.machineId]
+  const finished = item.completedAt !== undefined
+  const follow = ws.follows.includes(item.machineId)
+  const lead = finished || !machine.supportsTimer ? 0 : (item.remindBefore ?? (item.alerts ? remindBefore : 0))
+  const muted = [
+    alerts.cycle === false && (item.alerts || lead > 0 || item.remindAt !== undefined) && 'Cycle finished',
+    alerts.availability === false && follow && 'Machine available',
+  ].filter(Boolean)
+
+  function run(command: Command, message: string) {
+    const result = dispatch(command)
+    if (result.ok) flash(message)
     else flash(result.error, 'error')
   }
 
   return (
-    <Panel
-      className={`activity-session activity-accent-card${focused ? ' activity-focused' : ''}`}
-      id={`session-${tracking.id}`}
-    >
-      <div className="activity-card-top">
-        <div className="activity-card-identity">
-          <span className="activity-icon">{machineIcon(machine.type)}</span>
-          <div>
-            <h3>{machine.label}</h3>
-            <p>{shop.name}</p>
-          </div>
-        </div>
-        <Badge tone={tracking.kind === 'verified' ? 'gold' : 'amber'}>
-          {tracking.kind === 'verified' ? 'Verified session' : 'Estimated reminder'}
-        </Badge>
-      </div>
-      {active ? (
-        <div className="activity-session-content">
-          <div className="activity-time-line activity-session-time">
-            {estimatedTime && remaining > 0 ? (
-              <>
-                <strong className="activity-figures">{countdown(remaining)}</strong>
-                <span>{tracking.kind === 'verified' ? 'estimated remaining' : 'until reminder'}</span>
-              </>
-            ) : (
-              <strong className="activity-awaiting">
-                {tracking.kind === 'verified' ? 'Awaiting machine update' : 'Timer due'}
-              </strong>
-            )}
-          </div>
-          {estimatedTime && (
-            <Progress
-              label={tracking.kind === 'verified' ? 'Estimated cycle progress' : 'Reminder progress'}
-              value={elapsedPercent(tracking.startedAt, tracking.endsAt, ws.now)}
-            />
-          )}
-          <dl className="activity-facts">
-            <div>
-              <dt>Started</dt>
-              <dd>{fmtTime(tracking.startedAt)}</dd>
-            </div>
-            {estimatedTime && (
-              <div>
-                <dt>{tracking.kind === 'verified' ? 'Estimated finish' : 'Reminder time'}</dt>
-                <dd>{fmtTime(tracking.endsAt)}</dd>
-              </div>
-            )}
-          </dl>
-          <label className="activity-switch-line">
-            <span>
-              <Bell size={16} aria-hidden="true" /> In-app{' '}
-              {tracking.kind === 'verified' ? 'completion alert' : 'reminder alert'}
-            </span>
-            <input
-              className="activity-switch"
-              type="checkbox"
-              checked={tracking.alerts}
-              onChange={(event) => changeAlert(event.target.checked)}
-            />
-          </label>
-        </div>
-      ) : (
-        <div className="activity-session-result">
-          <Badge tone={notifiedCompletion ? 'green' : 'neutral'}>
-            {notifiedCompletion
-              ? 'Cycle finished'
-              : tracking.completedAt !== undefined
-                ? 'Reminder due'
-                : 'Tracking stopped'}
-          </Badge>
-          <p>
-            {notifiedCompletion
-              ? 'Collect your laundry from the machine.'
-              : tracking.completedAt !== undefined
-                ? 'Check the machine at the shop.'
-                : 'Your tracking for this machine has ended.'}
-          </p>
-          <span className="activity-caption">
-            {fmtDate(tracking.completedAt ?? tracking.stoppedAt ?? tracking.startedAt)}
-          </span>
-        </div>
+    <section className="laundry-alerts" aria-label={`Notifications for ${machine.label}`}>
+      <h4>Notifications</h4>
+      {!finished && (
+        <label>
+          <CircleCheck size={19} aria-hidden="true" />
+          <span>{item.kind === 'reminder' ? 'Notify when the timer ends' : 'Notify when finished'}</span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={item.alerts}
+            onChange={(event) =>
+              run(
+                { type: 'laundry-alerts', id: item.id, alerts: event.target.checked },
+                event.target.checked ? 'We’ll tell you when it’s finished' : 'Finish notification off',
+              )
+            }
+          />
+        </label>
       )}
-      <div className="activity-card-footer">
-        {notifiedCompletion && machine.type === 'washer' && (
-          <ActionLink to={`${shopHref(shop.id)}?type=dryer&state=available`} variant="primary">
-            <Wind size={16} /> Find a free dryer
+      <label>
+        <BellRing size={19} aria-hidden="true" />
+        <span>Notify when available</span>
+        <input
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={follow}
+          onChange={() =>
+            run(
+              { type: 'toggle-follow', machineId: item.machineId },
+              follow ? 'Availability notification off' : 'We’ll tell you when it’s free',
+            )
+          }
+        />
+      </label>
+      <button type="button" onClick={() => setEditing(true)}>
+        <AlarmClock size={19} aria-hidden="true" />
+        <span>
+          Estimated reminder
+          <small>{reminderSummary(item, lead)}</small>
+        </span>
+        <ChevronRight size={19} aria-hidden="true" />
+      </button>
+      {muted.length > 0 && (
+        <p className="laundry-muted">
+          {muted.join(' and ')} notifications are off for the whole app.{' '}
+          <Link to="/customer/notifications/customise">Turn on</Link>
+        </p>
+      )}
+      {editing && <ReminderSheet item={item} lead={lead} onClose={() => setEditing(false)} />}
+    </section>
+  )
+}
+
+function LaundryCard({ item, focused, past = false }: { item: Tracking; focused: boolean; past?: boolean }) {
+  const ws = useWorkspace((state) => state.ws)
+  const dispatch = useWorkspace((state) => state.dispatch)
+  const flash = useWorkspace((state) => state.flash)
+  const machine = ws.machines[item.machineId]
+  const shop = ws.shops[machine.shopId]
+  const state = machineState(ws, machine)
+  const finished = item.completedAt !== undefined
+  const timer = laundryTimer(ws, item)
+  const remaining = timer ? timer.endsAt - ws.now : 0
+  const card = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (focused && !cameBack()) card.current?.scrollIntoView({ block: 'nearest' })
+  }, [focused])
+
+  function remove() {
+    const result = dispatch({ type: 'stop-tracking', id: item.id })
+    if (result.ok) flash(finished ? 'Moved to History' : 'Removed from My Laundry')
+    else flash(result.error, 'error')
+  }
+
+  return (
+    <div ref={card} className="laundry-card">
+      <Panel className={`activity-session${focused ? ' activity-focused' : ''}`} id={`session-${item.id}`}>
+        <div className="activity-card-top">
+          <Link className="activity-card-identity" to={machineHref(machine)}>
+            <span className="activity-icon">{machineIcon(machine.type)}</span>
+            <div>
+              <h3>{machine.label}</h3>
+              <p>{shop.name}</p>
+            </div>
+          </Link>
+          {past || finished ? (
+            <Badge tone={finished ? 'green' : 'neutral'}>
+              {!finished ? 'Removed' : item.kind === 'reminder' ? 'Reminder ended' : 'Cycle finished'}
+            </Badge>
+          ) : (
+            <MachineBadge state={state} />
+          )}
+        </div>
+        {past ? (
+          <span className="activity-caption">{fmtDate(item.completedAt ?? item.stoppedAt ?? item.startedAt)}</span>
+        ) : (
+          <>
+            {timer && remaining > 0 ? (
+              <div className="activity-cycle-progress">
+                <div className="activity-time-line activity-session-time">
+                  <strong className="activity-figures">{countdown(remaining)}</strong>
+                  <span>left, ends about {fmtTime(timer.endsAt)}</span>
+                </div>
+                <Progress label="Estimated cycle progress" value={elapsedPercent(timer.startedAt, timer.endsAt, ws.now)} />
+              </div>
+            ) : (
+              <p className="laundry-line">
+                {finished
+                  ? item.kind === 'reminder'
+                    ? 'Your timer ended. Check the machine at the shop.'
+                    : `Finished at ${fmtTime(item.completedAt!)}. Ready to collect.`
+                  : timer || (state === 'in-use' && machine.supportsTimer)
+                    ? 'Finishing up.'
+                    : laundryStatus[state]}
+              </p>
+            )}
+            <LaundryAlerts item={item} />
+          </>
+        )}
+        <div className="activity-card-footer">
+          {!past && finished && machine.type === 'washer' && item.kind === 'verified' && (
+            <ActionLink to={`${shopHref(shop.id)}?type=dryer&state=available`} variant="primary">
+              <Wind size={16} aria-hidden="true" /> Find a free dryer
+            </ActionLink>
+          )}
+          <ActionLink to={machineHref(machine)} variant="secondary">
+            View machine
           </ActionLink>
-        )}
-        <ActionLink to={machineHref(machine)} variant="secondary">
-          View machine
-        </ActionLink>
-        <ActionLink to={reportHref(machine)} variant="ghost">
-          Report issue
-        </ActionLink>
-        {active && (
-          <Button type="button" variant="ghost" onClick={onStop}>
-            Stop tracking
-          </Button>
-        )}
-      </div>
-    </Panel>
+          {!past && (
+            <Button type="button" variant="ghost" onClick={remove}>
+              {finished ? 'Done' : 'Remove'}
+            </Button>
+          )}
+        </div>
+      </Panel>
+    </div>
   )
 }
 
 export function MyLaundry() {
   const ws = useWorkspace((state) => state.ws)
-  const dispatch = useWorkspace((state) => state.dispatch)
-  const flash = useWorkspace((state) => state.flash)
   const [params, setParams] = useSearchParams()
-  const [view, setView] = useState<'active' | 'history'>('active')
-  const [stop, setStop] = useState<string>()
-  const focused = ws.tracking[params.get('session') ?? '']
-  const tab = focused ? (activeTracking(focused) ? 'active' : 'history') : view
-  const sessions = Object.values(ws.tracking).sort((a, b) => b.startedAt - a.startedAt)
-  const active = sessions.filter(activeTracking)
-  const history = sessions.filter((session) => !activeTracking(session))
-  const finished = history.filter(
-    (session) => session.completedAt !== undefined && ws.now - session.completedAt < 30 * ONE_MINUTE,
+  const { running, finished, past } = customerActivity(ws)
+  const focused = params.get('session') ?? ''
+  const [tab, setTab] = useKept<'active' | 'history'>('tab', () =>
+    past.some((item) => item.id === focused) ? 'history' : 'active',
   )
+  const active = [...running, ...finished]
+  const shown = tab === 'active' ? active : past
 
   function selectTab(next: 'active' | 'history') {
     setParams({}, { replace: true })
-    setView(next)
-  }
-
-  function stopSession() {
-    if (!stop) return
-    const result = dispatch({ type: 'stop-tracking', id: stop })
-    if (result.ok) {
-      setStop(undefined)
-      flash('Tracking stopped')
-    } else flash(result.error, 'error')
+    setTab(next)
   }
 
   return (
@@ -559,7 +587,7 @@ export function MyLaundry() {
       <Cover>
         <PageHeader
           title="My Laundry"
-          description="Track a wash, check a drop-off or follow a repair."
+          description="Your washes, drop-offs and reports in one place."
           actions={
             <ActionLink to="/customer/explore" variant="secondary">
               Find laundry
@@ -568,83 +596,29 @@ export function MyLaundry() {
         />
       </Cover>
       <LaundryTabs current="cycles" />
-      <div className="activity-tabs" role="group" aria-label="Session history">
+      <div className="activity-tabs" role="group" aria-label="Laundry list">
         <button type="button" aria-pressed={tab === 'active'} onClick={() => selectTab('active')}>
           Active <span>{active.length}</span>
         </button>
         <button type="button" aria-pressed={tab === 'history'} onClick={() => selectTab('history')}>
-          History <span>{history.length}</span>
+          History <span>{past.length}</span>
         </button>
       </div>
-      {tab === 'active' && active.length === 0 && finished.length === 0 && (
-        <EmptyState
-          icon={<WashingMachine />}
-          title="No active laundry sessions"
-          description="Open your shop, choose your machine, then enter your receipt code or set a reminder."
-          action={<ActionLink to="/customer/explore">Find your shop</ActionLink>}
-        />
-      )}
-      {tab === 'active' && active.length > 0 && (
+      {shown.length > 0 ? (
         <div className="activity-card-grid">
-          {active.map((session) => (
-            <SessionCard
-              key={session.id}
-              tracking={session}
-              focused={focused?.id === session.id}
-              onStop={() => setStop(session.id)}
-            />
+          {shown.map((item) => (
+            <LaundryCard key={item.id} item={item} focused={item.id === focused} past={tab === 'history'} />
           ))}
         </div>
-      )}
-      {tab === 'active' && finished.length > 0 && (
-        <section className="activity-section">
-          <SectionHeading title="Recently finished" />
-          <div className="activity-card-grid">
-            {finished.map((session) => (
-              <SessionCard
-                key={session.id}
-                tracking={session}
-                focused={false}
-                onStop={() => setStop(session.id)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-      {tab === 'history' &&
-        (history.length ? (
-          <div className="activity-card-grid">
-            {history.map((session) => (
-              <SessionCard
-                key={session.id}
-                tracking={session}
-                focused={focused?.id === session.id}
-                onStop={() => setStop(session.id)}
-              />
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            icon={<Clock3 />}
-            title="No session history yet"
-            description="Completed reminders and sessions appear here."
-          />
-        ))}
-      {stop && (
-        <Dialog
-          title="Stop tracking this session?"
-          description="This stops your reminder without affecting the machine."
-          onClose={() => setStop(undefined)}
-        >
-          <div className="activity-form-actions">
-            <Button type="button" variant="secondary" onClick={() => setStop(undefined)}>
-              Keep tracking
-            </Button>
-            <Button type="button" variant="danger" onClick={stopSession}>
-              Stop tracking
-            </Button>
-          </div>
-        </Dialog>
+      ) : tab === 'active' ? (
+        <EmptyState
+          icon={<WashingMachine />}
+          title="Nothing here yet"
+          description="Open a machine and tap Add to my laundry. You’ll see its timer and choose your notifications here."
+          action={<ActionLink to="/customer/explore">Find laundry</ActionLink>}
+        />
+      ) : (
+        <EmptyState icon={<Clock3 />} title="No history yet" description="Finished laundry moves here." />
       )}
     </div>
   )
@@ -687,7 +661,7 @@ function approximateWait(minutes: number | null) {
   return minutes === null ? '—' : minutes ? `~${minutesLabel(minutes)}` : 'No wait'
 }
 
-function CounterCard({ shop, activeTicket }: { shop: Shop; activeTicket?: QueueTicket }) {
+function CounterCard({ shop, activeTicket, onJoin }: { shop: Shop; activeTicket?: QueueTicket; onJoin: () => void }) {
   const ws = useWorkspace((state) => state.ws)
   const counter = shop.counter
   if (!counter) return null
@@ -711,22 +685,14 @@ function CounterCard({ shop, activeTicket }: { shop: Shop; activeTicket?: QueueT
         <Clock3 size={16} aria-hidden="true" />
         {info.status === 'open' ? hours.label : counterMessage(info.status, info.nextOpening)}
       </p>
-      <ul className="activity-counter-services" aria-label="Services">
-        {counter.services.map((service) => (
-          <li key={service.id}>
-            {service.id === 'dry-fold' ? <Wind size={15} aria-hidden="true" /> : <WashingMachine size={15} aria-hidden="true" />}
-            {service.name}
-          </li>
-        ))}
-      </ul>
       <div className="activity-card-footer">
         <ActionLink to={`${DROP_OFF}/${shop.id}`} variant="secondary">
           View service
         </ActionLink>
         {info.status === 'open' && !activeTicket && (
-          <ActionLink to={`${DROP_OFF}/${shop.id}?join=1`} variant="primary">
+          <Button variant="primary" onClick={onJoin}>
             Join queue
-          </ActionLink>
+          </Button>
         )}
         {activeTicket?.shopId === shop.id && (
           <ActionLink to={`${MY_QUEUE}?ticket=${encodeURIComponent(activeTicket.id)}`} variant="primary">
@@ -746,9 +712,10 @@ export function DropOffServices() {
   const phone = useMediaQuery(phoneLayout)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filtersId = useId()
-  const [onlyOpen, setOnlyOpen] = useState(false)
-  const [service, setService] = useState('')
-  const [sort, setSort] = useState('wait')
+  const [joining, setJoining] = useState<Shop>()
+  const [onlyOpen, setOnlyOpen] = useKept('open', false)
+  const [service, setService] = useKept('service', '')
+  const [sort, setSort] = useKept('sort', 'wait')
   const counters = Object.values(ws.shops)
     .filter((shop) => shop.counter)
     .map((shop) => ({ shop, info: getQueueInfo(ws, shop) }))
@@ -858,12 +825,12 @@ export function DropOffServices() {
               Accepting tickets
             </label>
             <Field label="Service">
-              <select value={service} onChange={(event) => setService(event.target.value)}>
+              <Select value={service} onChange={(event) => setService(event.target.value)}>
                 <option value="">All services</option>
                 {options.map((name) => (
                   <option key={name}>{name}</option>
                 ))}
-              </select>
+              </Select>
             </Field>
             {(onlyOpen || service) && <Button variant="ghost" onClick={resetFilters}>Clear filters</Button>}
           </div>
@@ -881,15 +848,15 @@ export function DropOffServices() {
             </Link>
           )}
         </div>
-        <select aria-label="Sort drop-off counters" value={sort} onChange={(event) => setSort(event.target.value)}>
+        <Select aria-label="Sort drop-off counters" value={sort} onChange={(event) => setSort(event.target.value)}>
           <option value="wait">Shortest wait</option>
           <option value="distance">Nearest</option>
-        </select>
+        </Select>
       </div>
       {shown.length ? (
         <div className="activity-card-grid">
           {shown.map(({ shop }) => (
-            <CounterCard key={shop.id} shop={shop} activeTicket={active} />
+            <CounterCard key={shop.id} shop={shop} activeTicket={active} onJoin={() => setJoining(shop)} />
           ))}
         </div>
       ) : (
@@ -909,6 +876,7 @@ export function DropOffServices() {
           }
         />
       )}
+      {joining && <JoinQueue shop={joining} onClose={() => setJoining(undefined)} />}
     </div>
   )
 }
@@ -943,9 +911,8 @@ function CounterSchedule({ hours, now }: { hours: WeeklyHours; now: number }) {
   )
 }
 
-export function DropOffDetail() {
-  const { shopId } = useParams()
-  const [params, setParams] = useSearchParams()
+/** Joining a queue happens in a popup, so the page behind it stays where it was. */
+function JoinQueue({ shop, onClose }: { shop: Shop; onClose: () => void }) {
   const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
   const navigate = useNavigate()
@@ -955,41 +922,17 @@ export function DropOffDetail() {
   const [review, setReview] = useState(false)
   const [error, setError] = useState('')
   const busy = useRef(false)
-  const shop = shopId ? ws.shops[shopId] : undefined
-  const counter = shop?.counter
-  if (!shop || !counter)
-    return (
-      <EmptyState
-        icon={<Users />}
-        title="Staffed counter not found"
-        description="Choose a branch that offers staffed drop-off."
-        action={<ActionLink to={DROP_OFF}>Browse drop-off services</ActionLink>}
-      />
-    )
-
+  const services = shop.counter?.services ?? []
   const info = getQueueInfo(ws, shop)
   const active = customerTickets(ws).find(isActiveTicket)
-  const chosen = counter.services.find((service) => service.id === serviceId) ?? counter.services[0]
-  const showJoin = params.get('join') === '1'
+  const chosen = services.find((service) => service.id === serviceId) ?? services[0]
   const eligible = !active && info.status === 'open' && !!chosen
-
-  function openForm() {
-    setReview(false)
-    setError('')
-    setParams({ join: '1' }, { replace: true })
-  }
-
-  function closeForm() {
-    setReview(false)
-    setError('')
-    setParams({}, { replace: true })
-  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
     const bags = Number(bagCount)
-    if (!shop || !chosen || !Number.isInteger(bags) || bags < 1 || bags > 12) {
+    if (!chosen || !Number.isInteger(bags) || bags < 1 || bags > 12) {
       setError('Choose a service and enter a whole number of bags from 1 to 12.')
       return
     }
@@ -1006,10 +949,144 @@ export function DropOffDetail() {
       return
     }
     navigate(result.id ? `${MY_QUEUE}?ticket=${encodeURIComponent(result.id)}` : MY_QUEUE, {
-      replace: true,
       state: { joined: true },
     })
   }
+
+  return (
+    <Dialog
+      title={review ? 'Review your ticket' : 'Join drop-off queue'}
+      description={shop.name}
+      onClose={onClose}
+    >
+      {!review && !eligible ? (
+        <div className="activity-form">
+          <p className="activity-error" role="alert">
+            {active
+              ? `You already have an active ticket, ${active.id}.`
+              : counterMessage(info.status, info.nextOpening)}
+          </p>
+          <div className="activity-form-actions">
+            <Button type="button" variant="secondary" onClick={onClose}>
+              Close
+            </Button>
+            {active && <ActionLink to={MY_QUEUE}>My queue</ActionLink>}
+          </div>
+        </div>
+      ) : (
+        <form className="activity-form" onSubmit={submit}>
+          {review && chosen ? (
+            <div className="activity-review">
+              <dl className="activity-facts">
+                <div>
+                  <dt>Service</dt>
+                  <dd>{chosen.name}</dd>
+                </div>
+                <div>
+                  <dt>Approximate load</dt>
+                  <dd>
+                    {bagCount} {Number(bagCount) === 1 ? 'bag' : 'bags'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Estimated counter wait</dt>
+                  <dd>{approximateWait(info.etaMinutes)}</dd>
+                </div>
+              </dl>
+              {note.trim() && <p>{note.trim()}</p>}
+              <p className="activity-caption">Be present when called. Pay at the shop.</p>
+            </div>
+          ) : (
+            <>
+              <Field label="Service">
+                <Select
+                  required
+                  value={chosen?.id ?? ''}
+                  onChange={(event) => setServiceId(event.target.value)}
+                >
+                  {services.map((service) => (
+                    <option value={service.id} key={service.id}>
+                      {service.name} · {money(service.pricePerBag)}/bag
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Approximate bag count">
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  required
+                  value={bagCount}
+                  onChange={(event) => setBagCount(event.target.value)}
+                />
+              </Field>
+              <Field label="Note (optional)">
+                <textarea
+                  rows={2}
+                  value={note}
+                  maxLength={160}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder="e.g. One bag of bedding"
+                />
+              </Field>
+            </>
+          )}
+          {error && (
+            <p className="activity-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="activity-form-actions">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={
+                review
+                  ? () => {
+                      setReview(false)
+                      setError('')
+                    }
+                  : onClose
+              }
+            >
+              {review ? 'Edit details' : 'Cancel'}
+            </Button>
+            <Button type="submit" variant="primary">
+              {review ? 'Confirm and join' : 'Review ticket'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  )
+}
+
+export function DropOffDetail() {
+  const { shopId } = useParams()
+  const [params, setParams] = useSearchParams()
+  const ws = useWorkspace((state) => state.ws)
+  useRememberShop(shopId)
+  const [joining, setJoining] = useState(params.get('join') === '1')
+  useEffect(() => {
+    // A saved join link opens the popup once. Without this, coming back would open it again.
+    if (params.has('join')) setParams({}, { replace: true })
+  }, [params, setParams])
+  const shop = shopId ? ws.shops[shopId] : undefined
+  const counter = shop?.counter
+  if (!shop || !counter)
+    return (
+      <EmptyState
+        icon={<Users />}
+        title="Staffed counter not found"
+        description="Choose a branch that offers staffed drop-off."
+        action={<ActionLink to={DROP_OFF}>Browse drop-off services</ActionLink>}
+      />
+    )
+
+  const info = getQueueInfo(ws, shop)
+  const active = customerTickets(ws).find(isActiveTicket)
+  const eligible = !active && info.status === 'open' && counter.services.length > 0
 
   return (
     <div className="activity-page">
@@ -1083,7 +1160,7 @@ export function DropOffDetail() {
                 View active ticket
               </ActionLink>
             ) : eligible ? (
-              <Button type="button" variant="primary" onClick={openForm}>
+              <Button type="button" variant="primary" onClick={() => setJoining(true)}>
                 Join queue
               </Button>
             ) : (
@@ -1101,115 +1178,7 @@ export function DropOffDetail() {
           </div>
         </Panel>
       </div>
-      {showJoin && (
-        <Dialog
-          title={review ? 'Review your ticket' : 'Join drop-off queue'}
-          description={shop.name}
-          onClose={closeForm}
-        >
-          {!review && !eligible ? (
-            <div className="activity-form">
-              <p className="activity-error" role="alert">
-                {active
-                  ? `You already have an active ticket, ${active.id}.`
-                  : counterMessage(info.status, info.nextOpening)}
-              </p>
-              <div className="activity-form-actions">
-                <Button type="button" variant="secondary" onClick={closeForm}>
-                  Close
-                </Button>
-                <ActionLink to={active ? MY_QUEUE : DROP_OFF}>
-                  {active ? 'My queue' : 'Find another counter'}
-                </ActionLink>
-              </div>
-            </div>
-          ) : (
-            <form className="activity-form" onSubmit={submit}>
-              {review && chosen ? (
-                <div className="activity-review">
-                  <dl className="activity-facts">
-                    <div>
-                      <dt>Service</dt>
-                      <dd>{chosen.name}</dd>
-                    </div>
-                    <div>
-                      <dt>Approximate load</dt>
-                      <dd>
-                        {bagCount} {Number(bagCount) === 1 ? 'bag' : 'bags'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Estimated counter wait</dt>
-                      <dd>{approximateWait(info.etaMinutes)}</dd>
-                    </div>
-                  </dl>
-                  {note.trim() && <p>{note.trim()}</p>}
-                  <p className="activity-caption">Be present when called. Pay at the shop.</p>
-                </div>
-              ) : (
-                <>
-                  <Field label="Service">
-                    <select
-                      required
-                      value={chosen?.id ?? ''}
-                      onChange={(event) => setServiceId(event.target.value)}
-                    >
-                      {counter.services.map((service) => (
-                        <option value={service.id} key={service.id}>
-                          {service.name} · {money(service.pricePerBag)}/bag
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Approximate bag count">
-                    <input
-                      type="number"
-                      min={1}
-                      max={12}
-                      required
-                      value={bagCount}
-                      onChange={(event) => setBagCount(event.target.value)}
-                    />
-                  </Field>
-                  <Field label="Note (optional)">
-                    <textarea
-                      rows={2}
-                      value={note}
-                      maxLength={160}
-                      onChange={(event) => setNote(event.target.value)}
-                      placeholder="e.g. One bag of bedding"
-                    />
-                  </Field>
-                </>
-              )}
-              {error && (
-                <p className="activity-error" role="alert">
-                  {error}
-                </p>
-              )}
-              <div className="activity-form-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={
-                    review
-                      ? () => {
-                          setReview(false)
-                          setError('')
-                        }
-                      : closeForm
-                  }
-                >
-                  {review ? 'Edit details' : 'Cancel'}
-                </Button>
-                <Button type="submit" variant="primary">
-                  {review ? 'Confirm and join' : 'Review ticket'}
-                </Button>
-              </div>
-            </form>
-          )}
-        </Dialog>
-      )}
+      {joining && <JoinQueue shop={shop} onClose={() => setJoining(false)} />}
     </div>
   )
 }
@@ -1339,7 +1308,7 @@ export function MyQueue() {
       <Cover>
         <PageHeader
           title="My Laundry"
-          description="Track a wash, check a drop-off or follow a repair."
+          description="Your washes, drop-offs and reports in one place."
           actions={!active && hasHistory && (
             <ActionLink to={DROP_OFF} variant="secondary">
               Browse counters
@@ -1496,12 +1465,13 @@ export function NewReport() {
   const navigate = useNavigate()
   const initialMachine = ws.machines[params.get('machine') ?? params.get('machineId') ?? '']
   const initialShop = ws.shops[params.get('shop') ?? params.get('shopId') ?? initialMachine?.shopId ?? '']
-  const [shopId, setShopId] = useState(initialShop?.id ?? '')
-  const [machineId, setMachineId] = useState(
+  const [shopId, setShopId] = useKept('shop', initialShop?.id ?? '')
+  const [machineId, setMachineId] = useKept(
+    'machine',
     initialMachine?.shopId === initialShop?.id ? (initialMachine?.id ?? '') : '',
   )
-  const [category, setCategory] = useState('')
-  const [description, setDescription] = useState('')
+  const [category, setCategory] = useKept('category', '')
+  const [description, setDescription] = useKept('description', '')
   const [photo, setPhoto] = useState<string>()
   const [photoError, setPhotoError] = useState('')
   const [loadingPhoto, setLoadingPhoto] = useState(false)
@@ -1617,7 +1587,7 @@ export function NewReport() {
               <h2>Issue details</h2>
               <div className="activity-form-grid">
                 <Field label="Laundromat">
-                  <select
+                  <Select
                     required
                     value={shopId}
                     onChange={(event) => {
@@ -1632,10 +1602,10 @@ export function NewReport() {
                         {item.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </Field>
                 <Field label="Machine">
-                  <select
+                  <Select
                     required
                     value={machineId}
                     disabled={!shopId}
@@ -1650,11 +1620,11 @@ export function NewReport() {
                         {item.label} · {item.capacityKg} kg
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </Field>
               </div>
               <Field label="Issue category">
-                <select
+                <Select
                   required
                   value={category}
                   onChange={(event) => {
@@ -1666,7 +1636,7 @@ export function NewReport() {
                   {faultCategories.map((item) => (
                     <option key={item}>{item}</option>
                   ))}
-                </select>
+                </Select>
               </Field>
               <Field label="Describe the issue" hint="Include what happened and any error shown on the machine.">
                 <textarea
@@ -1738,9 +1708,13 @@ export function NewReport() {
                 Edit details
               </Button>
             ) : (
-              <ActionLink to={machine ? machineHref(machine) : REPORTS} variant="secondary">
-                Cancel
-              </ActionLink>
+              <BackLink
+                className="button button-secondary"
+                to={machine ? machineHref(machine) : shop ? shopHref(shop.id) : REPORTS}
+                label="Cancel"
+              >
+                {() => 'Cancel'}
+              </BackLink>
             )}
             <Button type="submit" variant="primary" disabled={loadingPhoto}>
               {review ? 'Submit report' : 'Review report'}
@@ -1809,7 +1783,7 @@ function ReportDetail({ report, submitted }: { report: FaultReport; submitted: b
             )}
             {shop && (
               <ActionLink to={shopHref(shop.id)} variant="secondary">
-                Back to shop
+                View shop
               </ActionLink>
             )}
           </>
@@ -1884,8 +1858,8 @@ export function Reports() {
   const { id } = useParams()
   const location = useLocation()
   const ws = useWorkspace((state) => state.ws)
-  const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('')
+  const [search, setSearch] = useKept('search', '')
+  const [filter, setFilter] = useKept('status', '')
   const reports = Object.values(ws.reports).sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
 
   if (id) {
@@ -1914,7 +1888,7 @@ export function Reports() {
       <Cover>
         <PageHeader
           title="My Laundry"
-          description="Track a wash, check a drop-off or follow a repair."
+          description="Your washes, drop-offs and reports in one place."
           actions={
             <ActionLink to={`${REPORTS}/new`} variant="primary">
               <CircleAlert size={17} /> Report an issue
@@ -1935,13 +1909,13 @@ export function Reports() {
               />
             </Field>
             <Field label="Status">
-              <select value={filter} onChange={(event) => setFilter(event.target.value)}>
+              <Select value={filter} onChange={(event) => setFilter(event.target.value)}>
                 <option value="">All statuses</option>
                 <option value="pending">Pending</option>
                 <option value="active">Active</option>
                 <option value="resolved">Resolved</option>
                 <option value="closed">Closed</option>
-              </select>
+              </Select>
             </Field>
           </div>
           <span className="activity-caption" role="status">

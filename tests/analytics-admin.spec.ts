@@ -1,17 +1,18 @@
 import { expect, test } from '@playwright/test'
+import { pick } from './pick'
 
 test('analytics filters scope totals and open an underlying machine', async ({ page }) => {
   await page.goto('/operator/analytics')
   await expect(page.getByRole('heading', { name: 'Usage analytics', exact: true })).toBeVisible()
   const completedCycles = page.locator('.analytics-metric').filter({ hasText: 'Completed cycles' }).locator('strong')
   const week = Number((await completedCycles.innerText()).replace(/[^0-9]/g, ''))
-  await page.getByLabel('Date range').selectOption('30')
+  await pick(page, 'Date range', 'Last 30 days')
   await expect(completedCycles).not.toHaveText(week.toLocaleString('en-MY'))
   const month = Number((await completedCycles.innerText()).replace(/[^0-9]/g, ''))
   expect(month).toBeGreaterThan(week)
 
-  await page.getByLabel('Analytics branch').selectOption('loop-lagoon')
-  await page.getByLabel('Machine type').selectOption('washer')
+  await pick(page, 'Analytics branch', 'Lagoon Loop Laundry')
+  await pick(page, 'Machine type', /^Washer/)
   const ranking = page.locator('.analytics-machine-list')
   await expect(ranking).toContainText('Lagoon Loop Laundry')
   await expect(ranking).not.toContainText('Dryer')
@@ -32,18 +33,18 @@ test('Lagoon Loop shows typical busy hours inside its shop page', async ({ page 
   await expect(page.getByRole('figure', { name: 'Typical machine use by hour' })).toBeVisible()
   const hourlyFigures = page.getByRole('table').filter({ hasText: 'Typical use' })
   await expect(hourlyFigures).toBeHidden()
-  // Swapping the chart for the table must not move what sits below it.
-  const below = page.getByText('Estimated from past use at this shop.')
-  const before = await below.evaluate((node) => node.getBoundingClientRect().top + window.scrollY)
+  // Swapping the chart for the table must not change the height of the page.
+  const height = () => page.evaluate(() => document.documentElement.scrollHeight)
+  const before = await height()
   const figuresButton = page.getByRole('button', { name: 'Hourly figures', exact: true })
   await figuresButton.focus()
   await page.keyboard.press('Enter')
   await expect(figuresButton).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('figure', { name: 'Typical machine use by hour' })).toBeHidden()
-  expect(await below.evaluate((node) => node.getBoundingClientRect().top + window.scrollY)).toBe(before)
+  expect(await height()).toBe(before)
   await expect(hourlyFigures.getByRole('row')).toHaveCount(25)
   const allDays = await hourlyFigures.innerText()
-  await page.getByLabel('Day of week').selectOption('6')
+  await pick(page, 'Day of week', 'Saturday')
   await expect(hourlyFigures).not.toHaveText(allDays)
   await page.getByRole('button', { name: 'Chart', exact: true }).click()
   await expect(page.getByRole('figure', { name: 'Typical machine use by hour' })).toBeVisible()
@@ -65,7 +66,7 @@ test('a feed outage changes public status and recovery preserves maintenance res
   await incident.getByRole('button', { name: 'Acknowledge', exact: true }).click()
   await expect(incident).toContainText('Acknowledged')
   await incident.getByRole('button', { name: 'Retry connection', exact: true }).click()
-  await page.getByLabel('Incident status').selectOption('resolved')
+  await pick(page, 'Incident status', /^Resolved/)
   await expect(incident).toContainText('Resolved')
 
   await page.goto('/customer/laundromats/loop-lagoon/machines/loop-lagoon-w01')

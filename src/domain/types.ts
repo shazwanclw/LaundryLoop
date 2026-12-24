@@ -69,7 +69,6 @@ export interface Machine {
   state: TelemetryState
   updatedAt: number
   supportsTimer: boolean
-  supportsSession: boolean
   supportsReadiness: boolean
   cycleId?: string
 }
@@ -79,18 +78,25 @@ export interface Cycle {
   startedAt: number
   endsAt: number
   finishedAt?: number
-  code: string
 }
+/** A machine the customer added to My Laundry. */
 export interface Tracking {
   id: string
   machineId: string
+  /** 'verified' follows the machine itself. 'reminder' is a plain timer from an older save. */
   kind: 'verified' | 'reminder'
+  /** Missing until the machine starts a cycle. */
   cycleId?: string
   startedAt: number
   endsAt: number
   completedAt?: number
   stoppedAt?: number
+  /** Tell the customer when the cycle ends. */
   alerts: boolean
+  /** Minutes of warning before this cycle ends. Missing means the customer's usual choice. */
+  remindBefore?: number
+  /** A reminder at a time the customer picked. Cleared once it is sent. */
+  remindAt?: number
 }
 export interface FaultReport {
   id: string
@@ -216,9 +222,15 @@ export type Command =
   | { type: 'toggle-comparison'; shopId: string }
   | { type: 'clear-comparison' }
   | { type: 'toggle-follow'; machineId: string }
-  | { type: 'track-cycle'; machineId: string; code: string }
-  | { type: 'set-reminder'; machineId: string; minutes: number }
-  | { type: 'tracking-alerts'; id: string; enabled: boolean }
+  | { type: 'add-laundry'; machineId: string }
+  | {
+      type: 'laundry-alerts'
+      id: string
+      alerts?: boolean
+      remindBefore?: number
+      /** Minutes from now, or null to turn the reminder off. */
+      remindIn?: number | null
+    }
   | { type: 'stop-tracking'; id: string }
   | { type: 'submit-report'; machineId: string; category: string; description: string; photo?: string }
   | {

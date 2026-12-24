@@ -11,6 +11,7 @@ import type {
   Shop,
 } from '../../domain/types'
 import { useWorkspace } from '../../store'
+import { Select } from '../../Select'
 import { ActionLink, Badge, EmptyState, Field } from '../../ui'
 
 export type Tone = 'neutral' | 'gold' | 'green' | 'amber' | 'red' | 'violet'
@@ -207,14 +208,14 @@ export function StaffedBranchPicker({
   const setBranch = useWorkspace((state) => state.setBranch)
   return (
     <Field label={label} className="op-branch-picker">
-      <select value={selected?.id ?? ''} onChange={(event) => setBranch(event.target.value)}>
+      <Select value={selected?.id ?? ''} onChange={(event) => setBranch(event.target.value)}>
         {!selected && <option value="">Choose a branch</option>}
         {shops.map((shop) => (
           <option value={shop.id} key={shop.id}>
             {shop.name}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   )
 }

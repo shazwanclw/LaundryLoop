@@ -1,5 +1,6 @@
 import { addReport, updateCase } from './maintenance'
-import { accepted, nextId, rejected } from './mutations'
+import { laundryOf, onList } from './activity'
+import { accepted, nextId, notify, rejected } from './mutations'
 import {
   advanceOrder,
   cancelOwnTicket,
@@ -17,57 +18,40 @@ function toggle(list: string[], id: string) {
   return list.includes(id) ? list.filter((item) => item !== id) : [...list, id]
 }
 
-function track(
-  ws: Workspace,
-  command: Extract<Command, { type: 'track-cycle' | 'set-reminder' }>,
-): Result {
-  const machine = ws.machines[command.machineId]
-  if (!machine) return rejected('Select a machine to track.')
+/** Puts any machine on the customer's list, whatever its status and whoever is using it. */
+function addLaundry(ws: Workspace, machineId: string): Result {
+  const machine = ws.machines[machineId]
+  if (!machine) return rejected('This machine is no longer listed.')
+  const listed = laundryOf(ws, machine)
+  if (listed) return accepted(listed.id)
+  const cycle = machine.state === 'running' || machine.state === 'completed' ? currentCycle(ws, machine) : undefined
   const id = nextId('T', ws.tracking)
-  if (command.type === 'set-reminder') {
-    if (!Number.isInteger(command.minutes) || command.minutes < 1 || command.minutes > 180)
-      return rejected('Enter a reminder from 1 to 180 minutes.')
-    if (
-      Object.values(ws.tracking).some(
-        (item) =>
-          item.machineId === machine.id &&
-          item.kind === 'reminder' &&
-          item.completedAt === undefined &&
-          item.stoppedAt === undefined,
-      )
-    )
-      return rejected('This machine already has an active reminder in My Laundry.')
-    ws.tracking[id] = {
-      id,
-      machineId: machine.id,
-      kind: 'reminder',
-      startedAt: ws.now,
-      endsAt: ws.now + command.minutes * MINUTE,
-      alerts: true,
-    }
-    return accepted(id)
-  }
-  const cycle = currentCycle(ws, machine)
-  if (!machine.supportsSession || !cycle || machineState(ws, machine) !== 'in-use')
-    return rejected(
-      'Verified tracking requires a running cycle from a supported feed. You can set an estimated reminder.',
-    )
-  if (command.code.trim().toUpperCase() !== cycle.code)
-    return rejected('That code doesn’t match the current cycle. Check the code on your receipt.')
-  const earlier = Object.values(ws.tracking).find(
-    (item) => item.cycleId === cycle.id && item.stoppedAt === undefined,
-  )
-  if (earlier) return accepted(earlier.id)
   ws.tracking[id] = {
     id,
-    machineId: machine.id,
+    machineId,
     kind: 'verified',
-    cycleId: cycle.id,
-    startedAt: cycle.startedAt,
-    endsAt: cycle.endsAt,
+    startedAt: cycle?.startedAt ?? ws.now,
+    endsAt: cycle?.endsAt ?? ws.now,
     alerts: true,
   }
+  if (cycle) ws.tracking[id].cycleId = cycle.id
+  if (machine.state === 'completed') ws.tracking[id].completedAt = ws.now
   return accepted(id)
+}
+
+function setLaundryAlerts(ws: Workspace, command: Extract<Command, { type: 'laundry-alerts' }>): Result {
+  const item = ws.tracking[command.id]
+  const { alerts, remindBefore, remindIn } = command
+  if (!item || !onList(ws, item)) return rejected('This machine is no longer in My Laundry.')
+  if (remindBefore !== undefined && (!Number.isInteger(remindBefore) || remindBefore < 0 || remindBefore > 60))
+    return rejected('Choose a reminder up to 60 minutes before the end.')
+  if (remindIn != null && (!Number.isInteger(remindIn) || remindIn < 1 || remindIn > 180))
+    return rejected('Enter a reminder from 1 to 180 minutes.')
+  if (alerts !== undefined) item.alerts = alerts
+  if (remindBefore !== undefined) item.remindBefore = remindBefore
+  if (remindIn === null) delete item.remindAt
+  else if (remindIn !== undefined) item.remindAt = ws.now + remindIn * MINUTE
+  return accepted(item.id)
 }
 
 function onboard(ws: Workspace, command: Extract<Command, { type: 'onboard-shop' }>): Result {
@@ -123,7 +107,6 @@ function onboard(ws: Workspace, command: Extract<Command, { type: 'onboard-shop'
       updatedAt: ws.now,
       supportsTimer: integration !== 'IoT retrofit',
       supportsReadiness: integration !== 'IoT retrofit',
-      supportsSession: integration !== 'IoT retrofit',
     }
     if (integration === 'IoT retrofit') ws.machines[machineId].state = 'unconfirmed'
   }
@@ -150,16 +133,16 @@ function mutate(ws: Workspace, command: Command, ownerId: string): Result {
       if (!ws.machines[command.machineId]) return rejected('This machine is no longer listed.')
       ws.follows = toggle(ws.follows, command.machineId)
       return accepted(command.machineId)
-    case 'track-cycle':
-    case 'set-reminder':
-      return track(ws, command)
-    case 'tracking-alerts':
+    case 'add-laundry':
+      return addLaundry(ws, command.machineId)
+    case 'laundry-alerts':
+      return setLaundryAlerts(ws, command)
     case 'stop-tracking': {
       const item = ws.tracking[command.id]
-      if (!item || item.stoppedAt !== undefined || item.completedAt !== undefined)
-        return rejected('This tracking entry is no longer active.')
-      if (command.type === 'tracking-alerts') item.alerts = command.enabled
-      else item.stoppedAt = ws.now
+      if (!item || !onList(ws, item)) return rejected('This machine is no longer in My Laundry.')
+      item.stoppedAt = ws.now
+      delete item.remindAt
+      ws.follows = ws.follows.filter((id) => id !== item.machineId)
       return accepted(item.id)
     }
     case 'submit-report':
@@ -254,8 +237,27 @@ function mutate(ws: Workspace, command: Command, ownerId: string): Result {
   }
 }
 
+/** Tells the customer, once, when a machine they asked about becomes free for any reason. */
+function announceFree(before: Workspace, ws: Workspace) {
+  for (const id of ws.follows) {
+    const machine = ws.machines[id]
+    if (machineState(ws, machine) !== 'available' || machineState(before, before.machines[id]) === 'available') continue
+    notify(ws, {
+      id: `available:${id}:${ws.now}`,
+      role: 'customer',
+      category: 'availability',
+      shopId: machine.shopId,
+      title: `${machine.label} is available`,
+      body: `${ws.shops[machine.shopId].name} · ${machine.capacityKg} kg`,
+      href: `/customer/laundromats/${machine.shopId}/machines/${id}`,
+    })
+    ws.follows = ws.follows.filter((item) => item !== id)
+  }
+}
+
 export function applyCommand(workspace: Workspace, command: Command, ownerId: string) {
   const draft = structuredClone(workspace)
   const result = mutate(draft, command, ownerId)
+  if (result.ok) announceFree(workspace, draft)
   return { workspace: result.ok ? draft : workspace, result }
 }

@@ -3,6 +3,7 @@ import { AlertTriangle, Wrench } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ageLabel, caseStatusLabels, fmtDate, fmtTime, machineState } from '../../domain/selectors'
 import type { Command, Machine, MaintenanceCase, Priority } from '../../domain/types'
+import { Select } from '../../Select'
 import {
   Button,
   Dialog,
@@ -77,14 +78,14 @@ export function CreateCaseDialog({
     >
       <form className="stack op-form" onSubmit={submit}>
         <Field label="Machine">
-          <select required value={machineId} onChange={(event) => setMachineId(event.target.value)}>
+          <Select required value={machineId} onChange={(event) => setMachineId(event.target.value)}>
             <option value="">Choose a machine</option>
             {machines.map((machine) => (
               <option value={machine.id} key={machine.id}>
                 {ws.shops[machine.shopId]?.name} · {machine.label}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <div className="form-grid">
           <Field label="Issue category">
@@ -97,11 +98,11 @@ export function CreateCaseDialog({
             />
           </Field>
           <Field label="Priority">
-            <select name="priority">
+            <Select name="priority">
               <option value="normal">Normal</option>
               <option value="high">High</option>
               <option value="urgent">Urgent</option>
-            </select>
+            </Select>
           </Field>
         </div>
         <Field label="Description">
@@ -179,11 +180,11 @@ function CaseActionDialog({
         {action === 'confirm' && (
           <div className="form-grid">
             <Field label="Priority">
-              <select name="priority" defaultValue={entry.priority}>
+              <Select name="priority" defaultValue={entry.priority}>
                 <option value="normal">Normal</option>
                 <option value="high">High</option>
                 <option value="urgent">Urgent</option>
-              </select>
+              </Select>
             </Field>
             <Field label="Assign technician">
               <input
@@ -198,14 +199,14 @@ function CaseActionDialog({
         )}
         {action === 'duplicate' && (
           <Field label="Existing case">
-            <select required name="linkedCaseId">
+            <Select required name="linkedCaseId">
               <option value="">Choose a case</option>
               {duplicateCandidates.map((candidate) => (
                 <option key={candidate.id} value={candidate.id}>
                   {candidate.id} · {candidate.category}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         )}
         <Field
@@ -537,7 +538,7 @@ export function OperatorMaintenance() {
             placeholder="Case, issue or branch"
           />
           <Field label="Status">
-            <select value={status} onChange={(event) => filters.set('status', event.target.value)}>
+            <Select value={status} onChange={(event) => filters.set('status', event.target.value)}>
               <option value="all">All statuses</option>
               <option value="open">Open cases</option>
               {Object.entries(caseStatusLabels).map(([key, label]) => (
@@ -545,10 +546,10 @@ export function OperatorMaintenance() {
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           <Field label="Priority">
-            <select
+            <Select
               value={priority}
               onChange={(event) => filters.set('priority', event.target.value)}
             >
@@ -558,29 +559,29 @@ export function OperatorMaintenance() {
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           <Field label="Source">
-            <select value={source} onChange={(event) => filters.set('source', event.target.value)}>
+            <Select value={source} onChange={(event) => filters.set('source', event.target.value)}>
               <option value="all">All sources</option>
               <option>Customer</option>
               <option>Operator</option>
               <option>Telemetry</option>
-            </select>
+            </Select>
           </Field>
           <Field label="Opened">
-            <select value={date} onChange={(event) => filters.set('date', event.target.value)}>
+            <Select value={date} onChange={(event) => filters.set('date', event.target.value)}>
               <option value="all">All dates</option>
               <option value="today">Today</option>
               <option value="week">Past 7 days</option>
-            </select>
+            </Select>
           </Field>
           <Field label="Sort by">
-            <select value={sort} onChange={(event) => filters.set('sort', event.target.value)}>
+            <Select value={sort} onChange={(event) => filters.set('sort', event.target.value)}>
               <option value="priority">Highest priority first</option>
               <option value="oldest">Oldest first</option>
               <option value="latest">Newest first</option>
-            </select>
+            </Select>
           </Field>
         </div>
         <div className="op-results">

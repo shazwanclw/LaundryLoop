@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import {
   ageLabel,
   fmtDate,
@@ -20,11 +19,12 @@ import {
   ScrollRegion,
   SectionHeading,
 } from '../../ui'
+import { useKept } from '../../visits'
 import { activeCase, branchHref, useOperator, useFilters, CounterBadge, BranchLink } from './shared'
 
 export function OperatorBranches() {
   const { ws, ownerId, allBranches } = useOperator()
-  const [compare, setCompare] = useState(false)
+  const [compare, setCompare] = useKept('compare', false)
   return (
     <div className="stack op-page">
       <PageHeader

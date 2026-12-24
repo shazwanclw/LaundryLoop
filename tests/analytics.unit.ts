@@ -31,7 +31,7 @@ describe('laundry usage aggregation', () => {
     const publicBefore = buildUsageAnalytics(workspace, { ...scope, historicalOnly: true })
 
     workspace.cycles['analytics-completion'] = {
-      id: 'analytics-completion', machineId: washer.id, code: 'DEMO',
+      id: 'analytics-completion', machineId: washer.id,
       startedAt: DEMO_START + minute, endsAt: DEMO_START + 20 * minute,
       finishedAt: DEMO_START + 20 * minute,
     }

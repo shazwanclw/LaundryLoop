@@ -21,6 +21,7 @@ import type {
   QueueTicket,
   Shop,
 } from '../../domain/types'
+import { Select } from '../../Select'
 import {
   ActionLink,
   Badge,
@@ -33,6 +34,7 @@ import {
   ScrollRegion,
   SectionHeading,
 } from '../../ui'
+import { useKept } from '../../visits'
 import {
   type Tone,
   branchHref,
@@ -176,7 +178,7 @@ function QueueDesk({ shop, staffed }: { shop: Shop & { counter: Counter }; staff
     action: 'handover' | 'no-show' | 'cancel'
   } | null>(null)
   const [editIntake, setEditIntake] = useState(false)
-  const [historyStatus, setHistoryStatus] = useState('all')
+  const [historyStatus, setHistoryStatus] = useKept('history', 'all')
   const [error, setError] = useState('')
   const info = getQueueInfo(ws, shop)
   const hours = getHoursInfo(shop.counter.hours, ws.now)
@@ -385,7 +387,7 @@ function QueueDesk({ shop, staffed }: { shop: Shop & { counter: Counter }; staff
         {history.length ? (
           <>
             <Field label="Ticket outcome" className="op-history-filter">
-              <select
+              <Select
                 value={historyStatus}
                 onChange={(event) => setHistoryStatus(event.target.value)}
               >
@@ -395,7 +397,7 @@ function QueueDesk({ shop, staffed }: { shop: Shop & { counter: Counter }; staff
                     {ticketStatusLabels[status]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             {filteredHistory.length ? (
               <ScrollRegion label="Queue history">
@@ -610,14 +612,14 @@ export function OperatorOrders() {
             placeholder="Order, ticket or customer"
           />
           <Field label="Order status">
-            <select value={status} onChange={(event) => filters.set('status', event.target.value)}>
+            <Select value={status} onChange={(event) => filters.set('status', event.target.value)}>
               <option value="all">All statuses</option>
               {Object.entries(orderStatusLabels).map(([key, label]) => (
                 <option key={key} value={key}>
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         </div>
         <div className="op-results">

@@ -6,6 +6,7 @@ import {
   ChevronRight,
   CircleAlert,
   Clock3,
+  Flag,
   GitCompareArrows,
   Heart,
   Layers3,
@@ -13,8 +14,6 @@ import {
   LocateFixed,
   Map as MapIcon,
   MapPin,
-  Pause,
-  Play,
   Search,
   SlidersHorizontal,
   UsersRound,
@@ -24,11 +23,11 @@ import {
   X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { analyticsDate, buildUsageAnalytics, earliestHistoryDate, hourLabel } from '../domain/analytics'
-import { customerActivity, linkedReportCase } from '../domain/activity'
+import { customerActivity, laundryTimer, linkedReportCase } from '../domain/activity'
 import {
   ageLabel,
   caseStatusLabels,
@@ -50,11 +49,13 @@ import {
 import type { BrowseFilters } from '../domain/selectors'
 import type { Machine, Shop, Workspace } from '../domain/types'
 import { useWorkspace } from '../store'
+import { Select } from '../Select'
 import {
   ActionLink,
   Badge,
   BrowseSearch,
   Button,
+  Choices,
   Cover,
   Dialog,
   EmptyState,
@@ -64,12 +65,15 @@ import {
   PageHeader,
   Panel,
   phoneLayout,
+  Popup,
   ScrollRegion,
   SectionHeading,
   useMediaQuery,
   useSlides,
 } from '../ui'
+import { recentShops, useRememberShop } from '../recentShops'
 import { shopPhoto } from '../shopPhoto'
+import { BackLink, cameBack, useKept } from '../visits'
 import { AreaMap, PhoneMap, shopStatus } from './ShopMap'
 import './discovery.css'
 
@@ -98,64 +102,23 @@ function useShopDemand(ws: Workspace, shopId: string, day = 'all') {
   return { usage, peak, quiet: quiet?.utilization !== peak?.utilization ? quiet : undefined }
 }
 
-/** Free machines as tappable slots, so a customer can go from a shop to a machine in one tap. */
-function MachineSlots({
-  ws,
-  shop,
-  type,
-  destination,
-}: {
-  ws: Workspace
-  shop: Shop
-  type: 'washer' | 'dryer'
-  destination: string
-}) {
+/** How many machines of one kind are free and what they cost, in one short line. */
+function FreeLine({ ws, shop, type }: { ws: Workspace; shop: Shop; type: 'washer' | 'dryer' }) {
   const machines = shopMachines(ws, shop.id).filter((machine) => machine.type === type)
   if (!machines.length) return null
-  const open = getHoursInfo(shop.hours, ws.now).open
-  const free = open ? machines.filter((machine) => machineState(ws, machine) === 'available') : []
-  const nextEnd = Math.min(
-    ...machines
-      .filter((machine) => machine.supportsTimer && machineState(ws, machine) === 'in-use')
-      .map((machine) => currentCycle(ws, machine)?.endsAt ?? Infinity),
-  )
-  const shown = free.slice(0, 3)
+  const { free, total } = shopAvailability(ws, shop)[type]
+  const price = money(Math.min(...machines.map((machine) => machine.price)))
   return (
-    <div className="slots">
-      <p>
-        <span>
-          <strong>{type === 'washer' ? 'Washers' : 'Dryers'}</strong>
-          {free.length} of {machines.length} free
-        </span>
-        <span>from {money(Math.min(...machines.map((machine) => machine.price)))}</span>
-      </p>
-      <div>
-        {shown.map((machine) => (
-          <Link
-            key={machine.id}
-            className="slot"
-            to={machineHref(machine)}
-            aria-label={`${machine.label} at ${shop.name}, ${machine.capacityKg} kg, ${money(machine.price)}`}
-          >
-            {machine.capacityKg} kg
-          </Link>
-        ))}
-        {free.length > shown.length && (
-          <Link className="slot slot-more" to={destination} aria-label={`All free machines at ${shop.name}`}>
-            +{free.length - shown.length}
-          </Link>
-        )}
-        {!free.length && (
-          <span className="slot-none">
-            {!open
-              ? 'Shop closed'
-              : Number.isFinite(nextEnd)
-                ? `Next free in about ${minutesLabel(Math.ceil(Math.max(0, nextEnd - ws.now) / 60_000))}`
-                : 'None free right now'}
-          </span>
-        )}
-      </div>
-    </div>
+    <p className="free-line">
+      {getHoursInfo(shop.hours, ws.now).open ? (
+        <>
+          <strong>{free}</strong> of {total} {plural(total, type)} free
+        </>
+      ) : (
+        `${total} ${plural(total, type)}`
+      )}
+      , from {price}
+    </p>
   )
 }
 
@@ -281,7 +244,7 @@ function ShopCard({
           </Button>
         </div>
         <div className="place-head">
-          <div>
+          <div className="place-facts">
             <h3>
               <Link to={destination}>{shop.name}</Link>
             </h3>
@@ -293,16 +256,16 @@ function ShopCard({
                 ? `${matchCount} ${plural(matchCount, 'machine')} ${matchCount === 1 ? 'matches' : 'match'}`
                 : quiet && `Quietest ${timeRange(quiet.hour)}`}
             </p>
+            {(['washer', 'dryer'] as const)
+              .filter((type) => !machineFilters?.type || machineFilters.type === 'any' || machineFilters.type === type)
+              .map((type) => (
+                <FreeLine key={type} ws={ws} shop={shop} type={type} />
+              ))}
           </div>
           <Link className="place-open" to={destination}>
             {query.size ? 'View machines' : 'View shop'}
           </Link>
         </div>
-        {(['washer', 'dryer'] as const)
-          .filter((type) => !machineFilters?.type || machineFilters.type === 'any' || machineFilters.type === type)
-          .map((type) => (
-            <MachineSlots key={type} ws={ws} shop={shop} type={type} destination={destination} />
-          ))}
       </article>
     )
   }
@@ -350,11 +313,7 @@ function ShopCard({
         <Badge tone={hours.open && free ? 'green' : status === 'Status unknown' ? 'neutral' : 'amber'}>
           {status}
         </Badge>
-        <span>
-          {feed.connected
-            ? `Updated ${ageLabel(ws.now, feed.lastSeen)}`
-            : `Last update ${ageLabel(ws.now, feed.lastSeen)}`}
-        </span>
+        {!feed.connected && <span>Last update {ageLabel(ws.now, feed.lastSeen)}</span>}
       </div>
       {matchCount !== undefined && (
         <p className="shop-match">
@@ -416,20 +375,24 @@ function RightNow({ ws }: { ws: Workspace }) {
       icon: Check,
       title: `${machine.label} is done`,
       detail:
-        session.kind === 'verified' ? `Ready to collect · ${ws.shops[machine.shopId].name}` : 'Reminder due · check the machine',
+        session.kind === 'verified' ? `Ready to collect · ${ws.shops[machine.shopId].name}` : 'Your timer ended · check the machine',
       done: true,
     })
   }
   for (const session of running) {
     const machine = ws.machines[session.machineId]
     if (!machine) continue
-    const remaining = session.endsAt - ws.now
+    const timer = laundryTimer(ws, session)
+    const remaining = timer ? timer.endsAt - ws.now : 0
+    const status = timer
+      ? remaining > 0 ? minutesLeft(remaining) : 'Finishing'
+      : machineStateLabels[machineState(ws, machine)]
     items.push({
       key: session.id,
       to: `/customer/my-laundry?session=${session.id}`,
       icon: machine.type === 'dryer' ? Wind : WashingMachine,
       title: machine.label,
-      detail: `${remaining > 0 ? minutesLeft(remaining) : 'Finishing'} · ${ws.shops[machine.shopId].name}`,
+      detail: `${status} · ${ws.shops[machine.shopId].name}`,
     })
   }
   if (ticket) {
@@ -489,7 +452,7 @@ interface Highlight {
   art: string
 }
 
-/** Short messages beside a picture. They move on by themselves until someone pauses or touches them. */
+/** Short messages beside a picture. They move on by themselves until someone touches or focuses them. */
 function HomeHighlights({ slides }: { slides: Highlight[] }) {
   const { track, index, show, onScroll } = useSlides(slides.length)
   const [playing, setPlaying] = useState(
@@ -502,7 +465,7 @@ function HomeHighlights({ slides }: { slides: Highlight[] }) {
   }, [playing, index, slides.length])
   return (
     <section className="highlights" aria-label="Highlights">
-      <div className="highlights-track" ref={track} onScroll={onScroll} onPointerDown={() => setPlaying(false)}>
+      <div className="highlights-track" ref={track} onScroll={onScroll} onPointerDown={() => setPlaying(false)} onFocus={() => setPlaying(false)}>
         {slides.map((slide, position) => (
           <Link key={slide.art} to={slide.to} tabIndex={position === index ? undefined : -1} aria-hidden={position !== index || undefined}>
             <span>
@@ -520,14 +483,6 @@ function HomeHighlights({ slides }: { slides: Highlight[] }) {
           <i key={slide.art} data-on={position === index} />
         ))}
       </span>
-      <button
-        type="button"
-        className="highlights-toggle"
-        aria-label={playing ? 'Pause highlights' : 'Play highlights'}
-        onClick={() => setPlaying(!playing)}
-      >
-        {playing ? <Pause size={15} fill="currentColor" aria-hidden="true" /> : <Play size={15} fill="currentColor" aria-hidden="true" />}
-      </button>
     </section>
   )
 }
@@ -546,7 +501,7 @@ function CounterBanners({ counters }: { counters: { shop: Shop; detail: string }
     )
   return (
     <section className="counter-banners" aria-label="Staffed drop-off">
-      <div className="counter-track" ref={track} onScroll={onScroll}>
+      <div className="counter-track" data-keep-scroll="counters" ref={track} onScroll={onScroll}>
         {counters.map(({ shop, detail }, position) => (
           <article className="counter-banner" key={shop.id}>
             <h2>Staffed drop-off</h2>
@@ -570,10 +525,45 @@ function CounterBanners({ counters }: { counters: { shop: Shop; detail: string }
   )
 }
 
+/** Shops the customer opened, washed at or dropped laundry at, newest first. */
+function RecentlyViewed({ ws }: { ws: Workspace }) {
+  const shops = recentShops(ws)
+  return (
+    <section className="recent-section" aria-labelledby="recent-title">
+      <h2 id="recent-title">Recently viewed</h2>
+      {shops.length ? (
+        <ul className="recent-shops" data-keep-scroll="recent">
+          {shops.map(({ shop, visited }) => {
+            const status = shopStatus(ws, shop)
+            return (
+              <li key={shop.id}>
+                <Link to={shopHref(shop.id)}>
+                  <img src={shopPhoto(ws, shop.id)} width={960} height={600} alt="" loading="lazy" />
+                  <strong>{shop.name}</strong>
+                  <span>
+                    {shop.distanceKm.toFixed(1)} km · {status.label}
+                  </span>
+                  {visited && (
+                    <em>
+                      <Check size={13} strokeWidth={3} aria-hidden="true" /> From My Laundry
+                    </em>
+                  )}
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="recent-empty">Shops you open or use will show up here.</p>
+      )}
+    </section>
+  )
+}
+
 export function CustomerOverview() {
   const ws = useWorkspace((state) => state.ws)
   const phone = useMediaQuery(phoneLayout)
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useKept('search', '')
   const navigate = useNavigate()
   const shops = Object.values(ws.shops).sort(nearest)
   const available = shops.map((shop) => ({ shop, counts: shopAvailability(ws, shop) }))
@@ -617,7 +607,7 @@ export function CustomerOverview() {
             <h1 className="sr-only">Find laundry nearby</h1>
             <label className="home-area">
               <MapPin size={17} aria-hidden="true" />
-              <select
+              <Select
                 aria-label="Your area"
                 value={area}
                 onChange={(event) =>
@@ -633,7 +623,7 @@ export function CustomerOverview() {
                     {name}, Bandar Sunway
                   </option>
                 ))}
-              </select>
+              </Select>
               <ChevronDown size={18} aria-hidden="true" />
             </label>
             <form role="search" className="hero-search" onSubmit={submitSearch}>
@@ -695,7 +685,7 @@ export function CustomerOverview() {
             </Link>
           </header>
           {closest.length ? (
-            <div className="nearby-grid">
+            <div className="nearby-grid" data-keep-scroll="nearby">
               {closest.map((shop) => (
                 <ShopCard shop={shop} ws={ws} key={shop.id} compact />
               ))}
@@ -714,6 +704,7 @@ export function CustomerOverview() {
             detail: counter.etaMinutes ? `about ${counter.etaMinutes} min wait` : 'no wait right now',
           }))}
         />
+        <RecentlyViewed ws={ws} />
       </div>
     )
 
@@ -833,6 +824,7 @@ export function CustomerOverview() {
           </Link>
         </Panel>
       </div>
+      <RecentlyViewed ws={ws} />
     </div>
   )
 }
@@ -952,14 +944,14 @@ function FilterBar({
       <FilterOptions id={filtersId} open={expanded} onClose={() => setExpanded(false)} action={`Show ${results}`}>
         <div className="filter-fields">
           <Field label="Machine type">
-            <select value={filters.type} onChange={(event) => update({ type: event.target.value })}>
+            <Select value={filters.type} onChange={(event) => update({ type: event.target.value })}>
               <option value="any">All machines</option>
               <option value="washer">Washer</option>
               <option value="dryer">Dryer</option>
-            </select>
+            </Select>
           </Field>
           <Field label="Minimum capacity">
-            <select
+            <Select
               value={filters.minKg || '0'}
               onChange={(event) =>
                 update({ capacity: event.target.value === '0' ? '' : event.target.value, minKg: '' })
@@ -971,7 +963,7 @@ function FilterBar({
                   {kg} kg or more
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         </div>
         <div className="filter-quick">
@@ -1003,12 +995,12 @@ function FilterBar({
         </div>
         <div className="filter-advanced form-grid">
           <Field label="Neighbourhood">
-            <select value={filters.area} onChange={(event) => update({ area: event.target.value })}>
+            <Select value={filters.area} onChange={(event) => update({ area: event.target.value })}>
               <option value="">All neighbourhoods</option>
               {areas.map((area) => (
                 <option key={area}>{area}</option>
               ))}
-            </select>
+            </Select>
           </Field>
           <Field label="Maximum price (RM)">
             <input
@@ -1031,7 +1023,7 @@ function FilterBar({
             />
           </Field>
           <Field label="Payment method">
-            <select
+            <Select
               value={filters.payment}
               onChange={(event) => update({ payment: event.target.value })}
             >
@@ -1039,7 +1031,7 @@ function FilterBar({
               {payments.map((payment) => (
                 <option key={payment}>{payment}</option>
               ))}
-            </select>
+            </Select>
           </Field>
           <label className="check-row">
             <input
@@ -1141,9 +1133,9 @@ export function Explore() {
   const ws = useWorkspace((state) => state.ws)
   const phone = useMediaQuery(phoneLayout)
   const { params, setParams, update, filters } = useFilters()
-  const [sort, setSort] = useState('nearest')
-  const [selected, setSelected] = useState('')
-  const [pagination, setPagination] = useState({ key: '', page: 1 })
+  const [sort, setSort] = useKept('sort', 'nearest')
+  const [selected, setSelected] = useKept('selected', '')
+  const [pagination, setPagination] = useKept('page', { key: '', page: 1 })
   const mapMode = params.get('view') === 'map'
   const showMatches = Boolean(
     filters.state !== 'any' || filters.minKg || filters.type !== 'any' || filters.maxPrice,
@@ -1211,7 +1203,7 @@ export function Explore() {
           <strong>{results.length}</strong> {plural(results.length, 'laundromat')}
         </p>
         <div className="row wrap">
-          <select
+          <Select
             aria-label="Sort laundromats"
             value={sort}
             onChange={(event) => setSort(event.target.value)}
@@ -1220,7 +1212,7 @@ export function Explore() {
             <option value="free">Most free machines</option>
             <option value="price">Lowest price</option>
             <option value="soonest">Soonest estimated finish</option>
-          </select>
+          </Select>
           {!phone && <div className="segmented" aria-label="Results view">
             <Button
               aria-pressed={!mapMode}
@@ -1340,8 +1332,8 @@ function MachineCard({
 const busyHoursDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 function ShopBusyHours({ ws, shopId }: { ws: Workspace; shopId: string }) {
-  const [day, setDay] = useState('all')
-  const [showFigures, setShowFigures] = useState(false)
+  const [day, setDay] = useKept('day', 'all')
+  const [showFigures, setShowFigures] = useKept('figures', false)
   const { usage, peak, quiet } = useShopDemand(ws, shopId, day)
 
   return (
@@ -1358,12 +1350,12 @@ function ShopBusyHours({ ws, shopId }: { ws: Workspace; shopId: string }) {
       </div>
       <div className="shop-busy-controls">
         <Field label="Day of week">
-            <select value={day} onChange={(event) => setDay(event.target.value)}>
+            <Select value={day} onChange={(event) => setDay(event.target.value)}>
               <option value="all">All days</option>
               {[1, 2, 3, 4, 5, 6, 0].map((index) => (
                 <option key={index} value={index}>{busyHoursDays[index]}</option>
               ))}
-            </select>
+            </Select>
         </Field>
         {peak && (
           <div className="segmented shop-busy-switch" role="group" aria-label="Busy hours view">
@@ -1411,7 +1403,6 @@ function ShopBusyHours({ ws, shopId }: { ws: Workspace; shopId: string }) {
               </div>
             )}
           </div>
-          <small className="muted">Estimated from past use at this shop.</small>
         </>
       ) : <p className="muted">This shop has no recorded usage history yet.</p>}
     </Panel>
@@ -1465,33 +1456,127 @@ function ShopGlance({ ws, shop }: { ws: Workspace; shop: Shop }) {
   )
 }
 
+interface MachineFilterValue {
+  type: string
+  state: string
+  size: number
+}
+const noFilter: MachineFilterValue = { type: 'any', state: 'any', size: 0 }
+
+/** One small button for every machine filter. Choices apply at once, and Cancel puts back what was set before. */
+function MachineFilter({
+  value,
+  onChange,
+  count,
+}: {
+  value: MachineFilterValue
+  onChange: (value: MachineFilterValue) => void
+  count: number
+}) {
+  const button = useRef<HTMLButtonElement>(null)
+  const [before, setBefore] = useState<MachineFilterValue>()
+  const on = Number(value.type !== 'any') + Number(value.state !== 'any') + Number(value.size > 0)
+  const close = () => setBefore(undefined)
+  return (
+    <>
+      <button
+        type="button"
+        ref={button}
+        className="filter-button"
+        aria-label={on ? `Filter machines, ${on} on` : 'Filter machines'}
+        aria-haspopup="dialog"
+        aria-expanded={Boolean(before)}
+        data-on={on > 0 || undefined}
+        onClick={() => setBefore(value)}
+      >
+        <SlidersHorizontal size={19} aria-hidden="true" />
+        {on > 0 && <span aria-hidden="true">{on}</span>}
+      </button>
+      {before && (
+        <Popup title="Filter machines" anchor={button} onClose={close}>
+          <Choices
+            label="Type"
+            options={[
+              { value: 'any', label: 'Any' },
+              { value: 'washer', label: 'Washers' },
+              { value: 'dryer', label: 'Dryers' },
+            ]}
+            value={value.type}
+            onChange={(type) => onChange({ ...value, type })}
+          />
+          <Choices
+            label="Status"
+            options={[
+              { value: 'any', label: 'Any' },
+              ...Object.entries(machineStateLabels).map(([id, label]) => ({ value: id, label })),
+            ]}
+            value={value.state}
+            onChange={(state) => onChange({ ...value, state })}
+          />
+          <Choices
+            label="Size"
+            options={[
+              { value: 0, label: 'Any' },
+              ...[8, 10, 12, 16].map((kg) => ({ value: kg, label: `${kg} kg+` })),
+            ]}
+            value={value.size}
+            onChange={(size) => onChange({ ...value, size })}
+          />
+          <p className="popup-count" role="status">
+            {count} shown
+          </p>
+          <div className="popup-actions">
+            <Button
+              onClick={() => {
+                onChange(before)
+                close()
+              }}
+            >
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={close}>
+              OK
+            </Button>
+          </div>
+        </Popup>
+      )}
+    </>
+  )
+}
+
 export function ShopDetail() {
   const { shopId = '' } = useParams()
   const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
-  const flash = useWorkspace((state) => state.flash)
   const [params] = useSearchParams()
   const linkedType = params.get('type')
   const linkedState = params.get('state')
-  const [type, setType] = useState(linkedType === 'washer' || linkedType === 'dryer' ? linkedType : 'any')
-  const [state, setState] = useState(linkedState && linkedState in machineStateLabels ? linkedState : 'any')
-  const [size, setSize] = useState(() => readFilters(params).minKg || 0)
+  const [type, setType] = useKept<string>('type', linkedType === 'washer' || linkedType === 'dryer' ? linkedType : 'any')
+  const [state, setState] = useKept('state', linkedState && linkedState in machineStateLabels ? linkedState : 'any')
+  const [size, setSize] = useKept('size', () => readFilters(params).minKg || 0)
   const [directions, setDirections] = useState(false)
   const phone = useMediaQuery(phoneLayout)
   const location = useLocation()
-  const [tab, setTab] = useState<ShopTab>(
+  const [tab, setTab] = useKept<ShopTab>(
+    'tab',
     (location.state as { tab?: ShopTab } | null)?.tab ?? 'machines',
   )
+  function setFilter(next: MachineFilterValue) {
+    setType(next.type)
+    setState(next.state)
+    setSize(next.size)
+  }
   const hiddenOnPhone = (section: ShopTab) => phone && tab !== section
   const linkedFilter = Boolean(linkedType || linkedState || params.has('capacity'))
   useEffect(() => {
-    if (!linkedFilter) return
+    if (!linkedFilter || cameBack()) return
     const frame = requestAnimationFrame(() =>
       document.getElementById('shop-machines')?.scrollIntoView({ block: 'start' }),
     )
     return () => cancelAnimationFrame(frame)
   }, [linkedFilter, shopId])
   const shop = ws.shops[shopId]
+  useRememberShop(shopId)
   if (!shop)
     return (
       <Panel>
@@ -1512,11 +1597,7 @@ export function ShopDetail() {
   const feed = ws.integrations[shop.id]
   const queue = getQueueInfo(ws, shop)
   const saved = ws.favourites.includes(shopId)
-  const compared = ws.comparison.includes(shopId)
-  function toggleComparison() {
-    const result = dispatch({ type: 'toggle-comparison', shopId })
-    if (!result.ok) flash(result.error, 'error')
-  }
+  const reportHref = `/customer/reports/new?shop=${shopId}`
 
   return (
     <div className="stack shop-page">
@@ -1524,9 +1605,14 @@ export function ShopDetail() {
         <>
           <div className="shop-photo">
             <img src={shopPhoto(ws, shop.id)} width={960} height={600} alt="" fetchPriority="high" />
-            <Link className="photo-button" to="/customer/explore" aria-label="Back to Find laundry">
-              <ArrowLeft size={20} aria-hidden="true" />
-            </Link>
+            <BackLink className="photo-button" to="/customer/explore" label="Back to Find laundry">
+              {(name) => (
+                <>
+                  <ArrowLeft size={20} aria-hidden="true" />
+                  <span className="sr-only">{name}</span>
+                </>
+              )}
+            </BackLink>
             <button
               type="button"
               className="photo-button"
@@ -1544,18 +1630,12 @@ export function ShopDetail() {
             </p>
             <p>
               <Badge tone={hours.open ? 'green' : 'amber'}>{hours.label}</Badge>
-              <span>
-                {feed.connected ? 'Updated' : 'Updates stopped'} {ageLabel(ws.now, feed.lastSeen)}
-              </span>
+              {!feed.connected && <span>Updates stopped {ageLabel(ws.now, feed.lastSeen)}</span>}
             </p>
             <div className="pill-actions">
               <Button onClick={() => setDirections(true)}>
                 <LocateFixed size={17} aria-hidden="true" />
                 Location
-              </Button>
-              <Button aria-pressed={compared} onClick={toggleComparison}>
-                <GitCompareArrows size={17} aria-hidden="true" />
-                {compared ? 'Selected' : 'Compare'}
               </Button>
               {shop.counter && (
                 <ActionLink to={`/customer/drop-off/${shop.id}`}>
@@ -1563,6 +1643,10 @@ export function ShopDetail() {
                   Drop-off
                 </ActionLink>
               )}
+              <ActionLink to={reportHref} className="report-action">
+                <Flag size={17} aria-hidden="true" />
+                <span>Report</span>
+              </ActionLink>
             </div>
           </header>
         </>
@@ -1576,14 +1660,14 @@ export function ShopDetail() {
               <Heart size={17} fill={saved ? 'currentColor' : 'none'} aria-hidden="true" />
               {saved ? 'Saved' : 'Save'}
             </Button>
-            <Button aria-pressed={compared} onClick={toggleComparison}>
-              <GitCompareArrows size={17} aria-hidden="true" />
-              {compared ? 'Selected' : 'Compare'}
-            </Button>
             <Button onClick={() => setDirections(true)}>
               <LocateFixed size={17} aria-hidden="true" />
               Location
             </Button>
+            <ActionLink to={reportHref}>
+              <Flag size={17} aria-hidden="true" />
+              Report
+            </ActionLink>
           </>
         }
       />}
@@ -1631,10 +1715,6 @@ export function ShopDetail() {
                 <span>Status unknown</span>
               </div>
             </div>
-            <p className="muted">
-              {feed.kind} · {feed.connected ? 'Updated' : 'Updates stopped'}{' '}
-              {ageLabel(ws.now, feed.lastSeen)}
-            </p>
             <p>
               <strong>Payment at the shop</strong> · {shop.payments.join(', ')}
             </p>
@@ -1669,7 +1749,7 @@ export function ShopDetail() {
             <ShopBusyHours ws={ws} shopId={shopId} />
           </div>
           <div className="shop-section" hidden={hiddenOnPhone('info')}>
-            <ActionLink to={`/customer/reports/new?shop=${shopId}`}>Report an issue</ActionLink>
+            <ActionLink to={reportHref}>Report an issue</ActionLink>
           </div>
         </div>
       </div>
@@ -1687,51 +1767,13 @@ export function ShopDetail() {
       <Panel id="shop-machines">
         <SectionHeading
           title="Machines at this shop"
-          description="Select a machine to track your laundry or report a problem."
+          description="Select a machine to add it to My Laundry or report a problem."
+          action={<MachineFilter value={{ type, state, size }} onChange={setFilter} count={machines.length} />}
         />
-        <div className="row wrap shop-machine-filters">
-          <select
-            aria-label="Machine type"
-            value={type}
-            onChange={(event) => setType(event.target.value)}
-          >
-            <option value="any">{phone ? 'All types' : 'All machines'}</option>
-            <option value="washer">Washers</option>
-            <option value="dryer">Dryers</option>
-          </select>
-          <select
-            aria-label="Machine status"
-            value={state}
-            onChange={(event) => setState(event.target.value)}
-          >
-            <option value="any">Any status</option>
-            {Object.entries(machineStateLabels).map(([id, label]) => (
-              <option value={id} key={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Minimum capacity"
-            value={size}
-            onChange={(event) => setSize(Number(event.target.value))}
-          >
-            <option value="0">{phone ? 'Any size' : 'Any capacity'}</option>
-            {[8, 10, 12, 16].map((kg) => (
-              <option key={kg} value={kg}>
-                {kg} kg or more
-              </option>
-            ))}
-          </select>
-        </div>
         {(type !== 'any' || state !== 'any' || size > 0) && (
           <div className="split">
             <span role="status">{machines.length} {plural(machines.length, 'machine')} shown</span>
-            <Button variant="ghost" onClick={() => {
-              setType('any')
-              setState('any')
-              setSize(0)
-            }}>Show all machines</Button>
+            <Button variant="ghost" onClick={() => setFilter(noFilter)}>Show all machines</Button>
           </div>
         )}
         {machines.length ? (
@@ -1787,7 +1829,7 @@ export function ShopDetail() {
 export function Compare() {
   const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
-  const [priority, setPriority] = useState('availability')
+  const [priority, setPriority] = useKept('priority', 'availability')
   const shops = ws.comparison.map((id) => ws.shops[id]).filter(Boolean)
   const data = shops.map((shop) => ({
     shop,
@@ -1900,11 +1942,11 @@ export function Compare() {
             </p>
             <label className="row">
               <span>Prioritise</span>
-              <select value={priority} onChange={(event) => setPriority(event.target.value)}>
+              <Select value={priority} onChange={(event) => setPriority(event.target.value)}>
                 <option value="availability">Availability</option>
                 <option value="distance">Distance</option>
                 <option value="price">Starting price</option>
-              </select>
+              </Select>
             </label>
           </div>
           <ScrollRegion label="Laundromat comparison">

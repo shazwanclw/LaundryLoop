@@ -34,7 +34,9 @@ import { Compare, CustomerOverview, Explore, ShopDetail } from './pages/Discover
 import { NotificationSettings } from './pages/NotificationSettings'
 import { canRunAutomaticClock, useWorkspace } from './store'
 import { CloudSaveStatus } from './team/CloudPersistence'
+import { Select } from './Select'
 import { ActionLink, Badge, Button, compactNavigation, Cover, Dialog, EmptyState, Field, PageHeader, Panel, useMediaQuery } from './ui'
+import { useKept, useRememberedScroll } from './visits'
 
 function lazyPage<Name extends string>(load: () => Promise<Record<Name, ComponentType>>, name: Name) {
   return lazy(async () => ({ default: (await load())[name] }))
@@ -197,8 +199,8 @@ function Notifications({ role }: { role: Role }) {
   const ws = useWorkspace((state) => state.ws)
   const ownerId = useWorkspace((state) => state.ownerId)
   const dispatch = useWorkspace((state) => state.dispatch)
-  const [unreadOnly, setUnreadOnly] = useState(false)
-  const [category, setCategory] = useState('all')
+  const [unreadOnly, setUnreadOnly] = useKept('unread', false)
+  const [category, setCategory] = useKept('category', 'all')
   const all = scopedNotifications(ws, role, ownerId)
   const unread = all.filter((item) => !item.read).length
   const items = all.filter(
@@ -248,7 +250,7 @@ function Notifications({ role }: { role: Role }) {
               Unread · {unread}
             </Button>
           </div>
-          <select
+          <Select
             aria-label="Notification category"
             value={category}
             onChange={(event) => setCategory(event.target.value)}
@@ -261,7 +263,7 @@ function Notifications({ role }: { role: Role }) {
                 {label}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         {items.length ? (
           <ul className="notification-list">
@@ -342,7 +344,7 @@ function CustomerSettings() {
           </Field>
           <div className="form-grid">
             <Field label="Default area">
-              <select
+              <Select
                 value={preferences.defaultArea}
                 onChange={(event) => setPreferences({ ...preferences, defaultArea: event.target.value })}
               >
@@ -350,10 +352,10 @@ function CustomerSettings() {
                 {areas.map((area) => (
                   <option key={area}>{area}</option>
                 ))}
-              </select>
+              </Select>
             </Field>
             <Field label="Preferred machine">
-              <select
+              <Select
                 value={preferences.preferredType}
                 onChange={(event) =>
                   setPreferences({
@@ -365,7 +367,7 @@ function CustomerSettings() {
                 <option value="any">Any machine</option>
                 <option value="washer">Washer</option>
                 <option value="dryer">Dryer</option>
-              </select>
+              </Select>
             </Field>
           </div>
           {error && (
@@ -505,6 +507,7 @@ export function App() {
   const compact = useMediaQuery(compactNavigation)
   const [helpOpen, setHelpOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
+  useRememberedScroll()
   const recent = useRef<Record<Role, string>>({
     customer: '/customer/overview',
     operator: '/operator/overview',
@@ -534,7 +537,6 @@ export function App() {
   }, [compact])
 
   useEffect(() => {
-    window.scrollTo(0, 0)
     document.title = `${pageLabel} · LaundryLoop`
     main.current?.focus({ preventScroll: true })
   }, [location.pathname, pageLabel])
@@ -617,7 +619,7 @@ export function App() {
               <label className="role-control">
                 <span>View as</span>
                 <span className="select-icon">
-                  <select
+                  <Select
                     aria-label="View as"
                     value={role}
                     onChange={(event) => {
@@ -630,7 +632,7 @@ export function App() {
                         {label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <ChevronDown size={14} aria-hidden="true" />
                 </span>
               </label>
@@ -655,7 +657,7 @@ export function App() {
             <label>
               <Building2 size={17} aria-hidden="true" />
               <span>Owner</span>
-              <select
+              <Select
                 aria-label="Owner"
                 value={ownerId}
                 onChange={(event) => {
@@ -670,12 +672,12 @@ export function App() {
                     {owner.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label>
               <MapPin size={17} aria-hidden="true" />
               <span>Branch</span>
-              <select
+              <Select
                 aria-label="Branch"
                 value={displayedBranch}
                 onChange={(event) => {
@@ -695,7 +697,7 @@ export function App() {
                     {shop.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
         )}

@@ -11,6 +11,7 @@ import {
   observedAt,
 } from '../../domain/selectors'
 import type { Machine, Workspace } from '../../domain/types'
+import { Select } from '../../Select'
 import {
   ActionLink,
   Button,
@@ -206,31 +207,31 @@ export function OperatorMachines() {
             placeholder="Machine or branch"
           />
           <Field label="Machine type">
-            <select value={type} onChange={(event) => filters.set('type', event.target.value)}>
+            <Select value={type} onChange={(event) => filters.set('type', event.target.value)}>
               <option value="all">All types</option>
               <option value="washer">Washer</option>
               <option value="dryer">Dryer</option>
-            </select>
+            </Select>
           </Field>
           <Field label="Status">
-            <select value={status} onChange={(event) => filters.set('status', event.target.value)}>
+            <Select value={status} onChange={(event) => filters.set('status', event.target.value)}>
               <option value="all">All statuses</option>
               {stateOrder.map((state) => (
                 <option key={state} value={state}>
                   {machineStateLabels[state]}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           <Field label="Feed">
-            <select
+            <Select
               value={connection}
               onChange={(event) => filters.set('connection', event.target.value)}
             >
               <option value="all">All feeds</option>
               <option value="online">Connected</option>
               <option value="offline">Offline</option>
-            </select>
+            </Select>
           </Field>
         </div>
         <div className="op-results">

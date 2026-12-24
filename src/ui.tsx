@@ -1,9 +1,11 @@
 import { ArrowLeft, Check, CircleAlert, CircleCheck, Clock3, HelpCircle, Inbox, Search, X } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import type { ButtonHTMLAttributes, ReactNode, RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import { machineStateLabels } from './domain/selectors'
 import type { MachineState } from './domain/types'
+import { LabelId } from './Select'
+import { BackLink } from './visits'
 
 type Tone = 'neutral' | 'gold' | 'green' | 'amber' | 'red' | 'violet'
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -128,10 +130,14 @@ export function PageHeader({
     <header className="page-heading">
       <div>
         {back && (
-          <Link className="back-link" to={back.to}>
-            <ArrowLeft size={16} aria-hidden="true" />
-            {back.label}
-          </Link>
+          <BackLink className="back-link" {...back}>
+            {(name) => (
+              <>
+                <ArrowLeft size={16} aria-hidden="true" />
+                {name}
+              </>
+            )}
+          </BackLink>
         )}
         {eyebrow && <div className="eyebrow">{eyebrow}</div>}
         <h1>{title}</h1>
@@ -320,10 +326,11 @@ export function Field({
   hint?: string
   className?: string
 }) {
+  const labelId = useId()
   return (
     <label className={`field ${className}`}>
-      <span>{label}</span>
-      {children}
+      <span id={labelId}>{label}</span>
+      <LabelId.Provider value={labelId}>{children}</LabelId.Provider>
       {hint && <small>{hint}</small>}
     </label>
   )
@@ -351,7 +358,7 @@ export function Dialog({
     if (dialog && !dialog.open) dialog.showModal()
     return () => {
       dialog?.close()
-      if (oldFocus instanceof HTMLElement && oldFocus.isConnected) oldFocus.focus()
+      if (oldFocus instanceof HTMLElement && oldFocus.isConnected) oldFocus.focus({ preventScroll: true })
     }
   }, [])
 
@@ -384,6 +391,96 @@ export function Dialog({
         {children}
       </div>
     </dialog>
+  )
+}
+
+/** A small panel that opens beside the button it belongs to and stays inside the screen. */
+export function Popup({
+  title,
+  anchor,
+  onClose,
+  children,
+}: {
+  title: string
+  anchor: RefObject<HTMLElement | null>
+  onClose: () => void
+  children: ReactNode
+}) {
+  const element = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
+  useLayoutEffect(() => {
+    const dialog = element.current
+    const opener = anchor.current
+    if (!dialog || !opener) return
+    if (!dialog.open) dialog.showModal()
+    function place() {
+      if (!dialog || !opener) return
+      const box = opener.getBoundingClientRect()
+      const edge = 12
+      const left = Math.min(box.right, window.innerWidth - edge) - dialog.offsetWidth
+      const top = Math.min(box.bottom + 8, window.innerHeight - edge - dialog.offsetHeight)
+      dialog.style.left = `${Math.max(edge, left)}px`
+      dialog.style.top = `${Math.max(edge, top)}px`
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => {
+      window.removeEventListener('resize', place)
+      dialog.close()
+      opener.focus({ preventScroll: true })
+    }
+  }, [anchor])
+  return (
+    <dialog
+      className="popup"
+      ref={element}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <div className="popup-content">
+        <h2 id={titleId}>{title}</h2>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+/** One choice from a few, as chips that show every option at once. */
+export function Choices<T extends string | number>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: readonly { value: T; label: string }[]
+  value: T
+  onChange: (value: T) => void
+}) {
+  const name = useId()
+  return (
+    <fieldset className="choices">
+      <legend>{label}</legend>
+      <div>
+        {options.map((option) => (
+          <label key={option.value}>
+            <input
+              type="radio"
+              name={name}
+              checked={option.value === value}
+              onChange={() => onChange(option.value)}
+            />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   )
 }
 

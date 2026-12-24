@@ -30,9 +30,13 @@ function startCycle(ws: Workspace, machine: Machine, minutes: number) {
     machineId: machine.id,
     startedAt: ws.now,
     endsAt: ws.now + minutes * MINUTE,
-    code: `LOOP-${id.slice(2).padStart(4, '0')}`,
   }
   machine.cycleId = id
+  for (const item of Object.values(ws.tracking)) {
+    if (item.machineId !== machine.id || item.kind !== 'verified' || item.cycleId) continue
+    if (item.completedAt !== undefined || item.stoppedAt !== undefined) continue
+    Object.assign(item, { cycleId: id, startedAt: ws.now, endsAt: ws.cycles[id].endsAt })
+  }
   recordMachine(ws, machine, 'running', 'Cycle started', ws.now)
   return id
 }
@@ -55,7 +59,7 @@ function finishCycle(ws: Workspace, machine: Machine, cycle: Cycle, at: number) 
         role: 'customer',
         category: 'cycle',
         title: `${machine.label} · Cycle complete`,
-        body: `Collect your laundry at ${ws.shops[machine.shopId].name}.`,
+        body: `The laundry at ${ws.shops[machine.shopId].name} is ready to collect.`,
         shopId: machine.shopId,
         createdAt: at,
         href: `/customer/my-laundry?session=${item.id}`,
@@ -65,17 +69,6 @@ function finishCycle(ws: Workspace, machine: Machine, cycle: Cycle, at: number) 
 
 function confirmReady(ws: Workspace, machine: Machine) {
   recordMachine(ws, machine, 'ready', 'Machine readiness confirmed', ws.now)
-  if (machineState(ws, machine) === 'available' && ws.follows.includes(machine.id)) {
-    notify(ws, {
-      id: `available:${machine.id}:${ws.now}`,
-      role: 'customer',
-      category: 'availability',
-      shopId: machine.shopId,
-      title: `${machine.label} is available`,
-      body: `${ws.shops[machine.shopId].name} · ${machine.capacityKg} kg`,
-      href: `/customer/laundromats/${machine.shopId}/machines/${machine.id}`,
-    })
-  }
 }
 
 export function simulateMachine(
@@ -130,20 +123,21 @@ export function simulateMachine(
 
 /** The early reminder the customer asked for, sent once as the clock passes it. */
 function remindEarly(ws: Workspace, before: number) {
-  const lead = (ws.preferences.remindBefore ?? 0) * MINUTE
-  if (!lead) return
   for (const item of Object.values(ws.tracking)) {
     const machine = ws.machines[item.machineId]
+    // A choice made for one machine wins over the usual one, which needs that machine's alerts on.
+    const lead = (item.remindBefore ?? (item.alerts ? ws.preferences.remindBefore : 0) ?? 0) * MINUTE
     const due = item.endsAt - lead
     if (
       !machine ||
-      !item.alerts ||
+      !lead ||
       item.completedAt !== undefined ||
       item.stoppedAt !== undefined ||
       due <= before ||
       due > ws.now ||
       item.endsAt <= ws.now ||
-      (item.kind === 'verified' && !ws.integrations[machine.shopId].connected)
+      (item.kind === 'verified' &&
+        (!item.cycleId || !machine.supportsTimer || !ws.integrations[machine.shopId].connected))
     )
       continue
     notify(ws, {
@@ -205,6 +199,22 @@ export function moveClock(ws: Workspace, at: number) {
     })
     .sort((a, b) => a.cycle.endsAt - b.cycle.endsAt)
   for (const { machine, cycle } of due) finishCycle(ws, machine, cycle, Math.max(before, cycle.endsAt))
+
+  for (const item of Object.values(ws.tracking)) {
+    if (item.remindAt === undefined || item.remindAt > ws.now || item.stoppedAt !== undefined) continue
+    const { label, shopId } = ws.machines[item.machineId]
+    notify(ws, {
+      id: `picked:${item.id}:${item.remindAt}`,
+      role: 'customer',
+      category: 'cycle',
+      title: `Reminder · ${label}`,
+      body: `Time to check the laundry at ${ws.shops[shopId].name}.`,
+      shopId,
+      createdAt: item.remindAt,
+      href: `/customer/my-laundry?session=${item.id}`,
+    })
+    delete item.remindAt
+  }
 
   for (const item of Object.values(ws.tracking)) {
     if (

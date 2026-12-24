@@ -1,42 +1,57 @@
 import { expect, test } from '@playwright/test'
+import { pick } from './pick'
 
 const branch = 'loop-lagoon'
 const machine = `${branch}-w02`
 const machinePath = `/customer/laundromats/${branch}/machines/${machine}`
 
-test('a customer can correct the receipt code and enable a session alert', async ({ page }) => {
+test('any machine can be added without a code and shows its timer and alerts', async ({ page }) => {
   await page.goto(machinePath)
-  await page.getByRole('button', { name: 'Track my laundry', exact: true }).click()
-  const code = page.getByRole('textbox', { name: 'Session code' })
-  await code.fill('WRONG-CODE')
-  await page.getByRole('button', { name: 'Link session', exact: true }).click()
-  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
-  await code.fill('LOOP-4281')
-  await page.getByRole('button', { name: 'Link session', exact: true }).click()
-  await expect(page).toHaveURL(/\/customer\/my-laundry/)
-  await expect(page.getByText('Verified session', { exact: true })).toBeVisible()
-  const alerts = page.getByRole('checkbox', { name: 'In-app completion alert' })
-  await alerts.uncheck()
-  await expect(alerts).not.toBeChecked()
-  await alerts.check()
+  await expect(page.getByRole('main')).not.toContainText(/next step|status source|notify when|reminder set/i)
+  await page.getByRole('button', { name: 'Add to my laundry', exact: true }).click()
+  await expect(page).toHaveURL(/\/customer\/my-laundry\?session=/)
+  await expect(page.getByRole('main')).not.toContainText(/code/i)
+  const card = page.locator('.laundry-card')
+  await expect(card).toContainText(/0[78]:\d\d/)
+  const finish = card.getByRole('switch', { name: 'Notify when finished' })
+  await expect(finish).toBeChecked()
+  await card.getByRole('switch', { name: 'Notify when available' }).check()
   await page.reload()
-  await expect(alerts).toBeChecked()
+  await expect(card.getByRole('switch', { name: 'Notify when available' })).toBeChecked()
 
   await page.goto(`/admin/controls?shop=${branch}&machine=${machine}`)
   await page.getByRole('button', { name: 'Finish cycle', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm machine ready', exact: true }).click()
   await page.goto('/customer/notifications')
+  await expect(page.getByRole('link', { name: /Washer 02 is available/ })).toHaveCount(1)
   const completion = page.getByRole('link', { name: /Washer 02 · Cycle complete/ })
   await expect(completion).toHaveCount(1)
   await completion.click()
-  await expect(page.getByText('Collect your laundry from the machine.')).toBeVisible()
-  await page.goto(machinePath)
-  await expect(page.getByText('Cycle finished', { exact: true })).toBeVisible()
+  await expect(page.getByText('Ready to collect.')).toBeVisible()
+  await expect(card.getByRole('switch', { name: 'Notify when available' })).not.toBeChecked()
+  await card.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByText('Nothing here yet')).toBeVisible()
+  await page.getByRole('button', { name: /History/ }).click()
+  await expect(card).toContainText('Cycle finished')
+})
+
+test('machines in every state can be added, once each', async ({ page }) => {
+  for (const [number, status] of [['01', 'Available'], ['03', 'Cycle finished'], ['04', 'Out of service']]) {
+    await page.goto(`/customer/laundromats/${branch}/machines/${branch}-w${number}`)
+    await page.getByRole('button', { name: 'Add to my laundry', exact: true }).click()
+    await expect(page.locator('.laundry-card').filter({ hasText: `Washer ${number}` })).toContainText(status)
+  }
+  await expect(page.locator('.laundry-card')).toHaveCount(3)
+  await page.goto(`/customer/laundromats/${branch}/machines/${branch}-w01`)
+  await expect(page.getByRole('button', { name: 'Add to my laundry' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'See it in My Laundry' }).click()
+  await expect(page.locator('.laundry-card')).toHaveCount(3)
 })
 
 test('a customer can review and revisit a machine report', async ({ page }) => {
   await page.goto(`/customer/reports/new?shop=${branch}&machine=${machine}`)
-  await expect(page.getByRole('combobox', { name: 'Machine', exact: true })).toHaveValue(machine)
-  await page.getByLabel('Issue category').selectOption('Not starting')
+  await expect(page.getByRole('combobox', { name: 'Machine', exact: true })).toHaveText(/^Washer 02/)
+  await pick(page, 'Issue category', 'Not starting')
   await page.getByLabel('Describe the issue').fill('The start button clicks but the drum stays still.')
   await page.getByRole('button', { name: 'Review report', exact: true }).click()
   await expect(page.getByText('The start button clicks but the drum stays still.')).toBeVisible()
@@ -47,23 +62,50 @@ test('a customer can review and revisit a machine report', async ({ page }) => {
   await expect(page.getByText('The start button clicks but the drum stays still.')).toBeVisible()
 })
 
-test('an estimated reminder can end while the machine remains in use', async ({ page }) => {
-  const unsupported = '/customer/laundromats/pjs-spin/machines/pjs-spin-w02'
-  await page.goto(unsupported)
-  await expect(page.getByRole('button', { name: 'Track my laundry', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Set an estimated reminder', exact: true }).click()
-  await page.getByLabel('Remind me in minutes').fill('1')
-  await page.getByRole('button', { name: 'Set reminder', exact: true }).click()
-  await expect(page.getByText('Estimated reminder', { exact: true })).toBeVisible()
+test('an estimated reminder can be set for a machine without a finish time', async ({ page }) => {
+  await page.goto('/customer/laundromats/pjs-spin/machines/pjs-spin-w02')
+  await page.getByRole('button', { name: 'Add to my laundry', exact: true }).click()
+  const row = page.getByRole('button', { name: /^Estimated reminder/ })
+  await expect(row).toContainText('Off')
+  await row.click()
+  const sheet = page.getByRole('dialog', { name: 'Estimated reminder' })
+  const minutes = sheet.getByLabel('Or type the minutes')
+  await minutes.fill('999')
+  await sheet.getByRole('button', { name: 'Save' }).click()
+  await expect(sheet.getByRole('alert')).toContainText('1 to 180')
+  await minutes.fill('2')
+  await sheet.getByRole('button', { name: 'Save' }).click()
+  await expect(row).toContainText('At ')
 
   await page.goto('/admin/controls')
-  await page.getByLabel('Minutes to advance').fill('1')
+  await page.getByLabel('Minutes to advance').fill('2')
   await page.getByRole('button', { name: 'Advance time', exact: true }).click()
   await page.goto('/customer/notifications')
-  await page.getByRole('link', { name: /Estimated laundry reminder/ }).click()
-  await expect(page.getByText('Reminder due', { exact: true })).toBeVisible()
-  await page.goto(unsupported)
-  await expect(page.getByText('In use', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: /Reminder · Washer 02/ }).click()
+  await expect(row).toContainText('Off')
+})
+
+test('joining from the drop-off list opens over the list and Cancel stays at the same spot', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/customer/drop-off')
+  const join = page.getByRole('button', { name: 'Join queue', exact: true }).nth(2)
+  await join.evaluate((button) => button.scrollIntoView({ block: 'center' }))
+  const before = await page.evaluate(() => window.scrollY)
+  expect(before).toBeGreaterThan(200)
+  await join.dispatchEvent('click')
+  const dialog = page.getByRole('dialog', { name: 'Join drop-off queue' })
+  await expect(dialog).toBeVisible()
+  await expect(page).toHaveURL(/\/customer\/drop-off$/)
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await page.evaluate(() => window.scrollY)).toBe(before)
+  await join.dispatchEvent('click')
+  await dialog.getByRole('button', { name: 'Review ticket', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm and join', exact: true }).click()
+  await expect(page).toHaveURL(/my-queue/)
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Drop-off services' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(before)
 })
 
 test('a confirmed drop-off ticket is visible after reload and can be cancelled', async ({ page }) => {
@@ -122,7 +164,7 @@ test('a staff handover updates the customer ticket and creates a single receipt'
 test('a failed maintenance check remains restricted and public updates exclude staff notes', async ({ page }) => {
   const issue = 'The door latch works intermittently after pressing Start.'
   await page.goto(`/customer/reports/new?shop=${branch}&machine=${machine}`)
-  await page.getByLabel('Issue category').selectOption('Door error')
+  await pick(page, 'Issue category', 'Door error')
   await page.getByLabel('Describe the issue').fill(issue)
   await page.getByRole('button', { name: 'Review report', exact: true }).click()
   await page.getByRole('button', { name: 'Submit report', exact: true }).click()
