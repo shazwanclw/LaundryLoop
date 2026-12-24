@@ -16,14 +16,14 @@
   align-items: flex-start;
   gap: 13px;
   padding: 17px;
-  color: #25362e;
-  border: 1px solid #e2e7e3;
+  color: #232e48;
+  border: 1px solid #e2e7f2;
   background: #fff;
   border-radius: 15px;
   text-decoration: none;
 }
 a.op-metric:hover {
-  border-color: #69b194;
+  border-color: #859fd9;
   background: #fcfdff;
 }
 .op-metric-icon {
@@ -31,9 +31,9 @@ a.op-metric:hover {
   height: 38px;
   display: grid;
   place-items: center;
-  color: #13513c;
+  color: #1e40ca;
   border-radius: 11px;
-  background: #f1f5f1;
+  background: #f1f5ff;
 }
 .op-metric-copy {
   display: grid;
@@ -45,14 +45,14 @@ a.op-metric:hover {
   font-weight: 700;
 }
 .op-metric-copy strong {
-  color: #1a2d25;
+  color: #1a253e;
   font-size: clamp(1.45rem, 2.6vw, 2rem);
   line-height: 1.08;
   letter-spacing: -0.045em;
   font-variant-numeric: tabular-nums;
 }
 .op-metric-copy small {
-  color: #5b6962;
+  color: #55627f;
   font-size: 0.78rem;
 }
 .op-desk-metrics .op-metric-copy strong {
@@ -72,11 +72,11 @@ a.op-metric:hover {
   grid-template-columns: minmax(270px, 1fr) minmax(0, 1.5fr);
 }
 .op-panel-empty {
-  color: #586660;
+  color: #525f7c;
   line-height: 1.5;
 }
 .op-current-ticket {
-  border-color: #ceddd0;
+  border-color: #ccd8f4;
   background: #fbfdff;
 }
 .op-intake-schedule {
@@ -85,7 +85,7 @@ a.op-metric:hover {
   flex-direction: column;
   align-items: flex-start;
   font-size: 0.86rem;
-  color: #57655e;
+  color: #515e7b;
 }
 .op-queue-intake {
   display: flex;
@@ -106,13 +106,13 @@ a.op-metric:hover {
   flex: 0 0 29px;
   height: 29px;
   border-radius: 9px;
-  background: #f1f5f2;
-  color: #003e2b;
+  background: #f1f5fe;
+  color: #1735bf;
   font-size: 0.81rem;
   font-weight: 700;
 }
 .op-ticket-number {
-  color: #13513c;
+  color: #1e40ca;
   font-weight: 800;
   font-size: 2.5rem;
   letter-spacing: -0.06em;
@@ -121,7 +121,7 @@ a.op-metric:hover {
 .op-text-link,
 .op-inline-button {
   text-decoration: none;
-  color: #064934;
+  color: #1736c0;
   font-weight: 700;
 }
 .op-text-link:hover,
@@ -148,7 +148,7 @@ a.op-metric:hover {
   align-items: center;
   justify-content: space-between;
   padding: 12px 0;
-  border-top: 1px solid #eaedeb;
+  border-top: 1px solid #eaeef5;
 }
 .op-list li:last-child {
   padding-bottom: 2px;
@@ -157,19 +157,19 @@ a.op-metric:hover {
   display: grid;
   gap: 3px;
   justify-items: start;
-  color: #23372e;
+  color: #232f49;
   min-width: 0;
   flex: 1;
   text-decoration: none;
 }
 a.op-list-link:hover strong {
   text-decoration: underline;
-  color: #064934;
+  color: #1736c0;
 }
 .op-list-link span,
 .op-table-meta {
   font-size: 0.8rem;
-  color: #5b6962;
+  color: #55627f;
 }
 .op-state-bar {
   height: 12px;
@@ -178,7 +178,7 @@ a.op-list-link:hover strong {
   gap: 3px;
   border-radius: 20px;
   margin: 18px 0 12px;
-  background: #f1f4f1;
+  background: #f1f4fd;
 }
 .op-state-available {
   background: #158766;
@@ -193,7 +193,7 @@ a.op-list-link:hover strong {
   background: #c64655;
 }
 .op-state-unknown {
-  background: #909c96;
+  background: #8996b1;
 }
 .op-state-key {
   display: grid;
@@ -211,7 +211,7 @@ a.op-list-link:hover strong {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #586660;
+  color: #525f7c;
 }
 .op-state-key dd {
   margin: 0;
@@ -248,7 +248,7 @@ a.op-list-link:hover strong {
   inset-inline-start: 12px;
   top: 50%;
   transform: translateY(-50%);
-  color: #63736b;
+  color: #5e6b89;
   pointer-events: none;
 }
 .op-search-input input[type='search'] {
@@ -260,7 +260,7 @@ a.op-list-link:hover strong {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  color: #5c6a63;
+  color: #566380;
   gap: 12px;
   margin: 10px 0 5px;
   font-size: 0.86rem;
@@ -273,12 +273,12 @@ a.op-list-link:hover strong {
 }
 .op-view-switch button[aria-pressed='true'] {
   background: #fff;
-  color: #064934;
-  box-shadow: 0 1px 3px #2b4b3e18;
+  color: #1736c0;
+  box-shadow: 0 1px 3px #34405c18;
 }
 .op-machine-card {
   background: #fafbfa;
-  border: 1px solid #e4e9e5;
+  border: 1px solid #e4e9f4;
   border-radius: 12px;
   display: grid;
   gap: 6px;
@@ -304,16 +304,16 @@ a.op-list-link:hover strong {
   gap: 12px;
   align-items: start;
   justify-content: space-between;
-  border-bottom: 1px solid #eaedeb;
+  border-bottom: 1px solid #eaeef5;
   padding: 10px 0;
 }
 .op-details dt {
-  color: #5b6a63;
+  color: #566380;
   font-size: 0.86rem;
   flex: 0 0 44%;
 }
 .op-details dd {
-  color: #24352d;
+  color: #222d47;
   font-weight: 650;
   margin: 0;
   text-align: right;
@@ -379,7 +379,7 @@ a.op-list-link:hover strong {
   padding: 0;
 }
 .op-timeline li {
-  border-inline-start: 1px solid #dce5dd;
+  border-inline-start: 1px solid #dbe4f5;
   margin-inline-start: 6px;
   padding: 0 0 15px 17px;
   position: relative;
@@ -394,8 +394,8 @@ a.op-list-link:hover strong {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #24604a;
-  box-shadow: 0 0 0 3px #f1f5f1;
+  background: #2a52dc;
+  box-shadow: 0 0 0 3px #f1f5ff;
 }
 .op-timeline li:last-child {
   border-color: transparent;
@@ -403,22 +403,22 @@ a.op-list-link:hover strong {
 }
 .op-timeline time {
   font-size: 0.8rem;
-  color: #5b6962;
+  color: #55627f;
 }
 .op-timeline p {
   margin: 2px 0 0;
-  color: #495851;
+  color: #44516d;
   overflow-wrap: anywhere;
 }
 .op-note-label {
-  color: #31443b;
+  color: #303c57;
   font-size: 0.78rem;
   font-weight: 750;
   margin-right: 3px;
 }
 .op-report-description {
   margin: 0.65rem 0 1rem;
-  color: #3c4c45;
+  color: #384560;
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -433,7 +433,7 @@ a.op-list-link:hover strong {
   border-radius: 9px;
 }
 .op-report-photo figcaption {
-  color: #5b6962;
+  color: #55627f;
   font-size: 0.8rem;
 }
 .op-form-actions {
@@ -472,7 +472,7 @@ a.op-list-link:hover strong {
 }
 .op-hours-editor legend {
   margin-bottom: 10px;
-  color: #23372e;
+  color: #232f49;
   font-weight: 800;
 }
 .op-day-row {
@@ -481,7 +481,7 @@ a.op-list-link:hover strong {
   align-items: center;
   grid-template-columns: minmax(110px, 0.8fr) minmax(175px, 1.5fr) minmax(70px, 0.65fr);
   gap: 8px 14px;
-  border-top: 1px solid #eaedeb;
+  border-top: 1px solid #eaeef5;
   padding: 8px 0;
 }
 .op-day-check {
@@ -495,7 +495,7 @@ a.op-list-link:hover strong {
   flex: 0 0 18px;
   width: 18px;
   height: 18px;
-  accent-color: #13513c;
+  accent-color: #1e40ca;
 }
 .op-time-fields {
   display: grid;

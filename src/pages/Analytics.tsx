@@ -20,9 +20,9 @@ type TypeFilter = 'all' | MachineType
 type DateRange = 'today' | '7' | '30' | 'custom'
 
 const chartMargins = { top: 13, right: 11, left: 0, bottom: 5 }
-const grid = '#e7ebe7'
-const axis = '#525f58'
-const evergreen = '#11503b'
+const grid = '#e7ebf5'
+const axis = '#4c5875'
+const evergreen = '#1d3fc8'
 const gold = '#b87a1e'
 
 function percentage(value: number | null) {
@@ -66,7 +66,7 @@ function CyclesChart({ data }: { data: UsageAnalytics }) {
           <CartesianGrid stroke={grid} strokeDasharray="3 4" vertical={false} />
           <XAxis dataKey="label" stroke={axis} tickLine={false} axisLine={false} minTickGap={22} tick={{ fontSize: 12 }} />
           <YAxis stroke={axis} tickLine={false} axisLine={false} allowDecimals={false} width={36} tick={{ fontSize: 12 }} />
-          <Tooltip separator=" · " cursor={{ fill: '#f1f5f2' }} />
+          <Tooltip separator=" · " cursor={{ fill: '#f1f5fe' }} />
           <Bar dataKey="cycles" name="Completed cycles" fill={evergreen} radius={[5, 5, 0, 0]} maxBarSize={35} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>

@@ -3,6 +3,7 @@ import {
   Building2,
   ChartNoAxesCombined,
   ChevronDown,
+  ChevronRight,
   CircleAlert,
   CircleCheck,
   CircleHelp,
@@ -30,9 +31,10 @@ import { customerActivity } from './domain/activity'
 import { ageLabel, fmtTime, ownedShops, scopedNotifications } from './domain/selectors'
 import type { Category, Role } from './domain/types'
 import { Compare, CustomerOverview, Explore, ShopDetail } from './pages/Discovery'
+import { NotificationSettings } from './pages/NotificationSettings'
 import { canRunAutomaticClock, useWorkspace } from './store'
 import { CloudSaveStatus } from './team/CloudPersistence'
-import { ActionLink, Badge, Button, compactNavigation, Dialog, EmptyState, Field, PageHeader, Panel, useMediaQuery } from './ui'
+import { ActionLink, Badge, Button, compactNavigation, Cover, Dialog, EmptyState, Field, PageHeader, Panel, useMediaQuery } from './ui'
 
 function lazyPage<Name extends string>(load: () => Promise<Record<Name, ComponentType>>, name: Name) {
   return lazy(async () => ({ default: (await load())[name] }))
@@ -155,6 +157,7 @@ const categoryLabels: Record<Category, string> = {
   queue: 'Queue',
   maintenance: 'Maintenance',
   integration: 'Integration',
+  promo: 'Offers and tips',
 }
 
 function NavItems({ role, onNavigate }: { role: Role; onNavigate?: () => void }) {
@@ -201,17 +204,32 @@ function Notifications({ role }: { role: Role }) {
   const items = all.filter(
     (item) => (!unreadOnly || !item.read) && (category === 'all' || item.category === category),
   )
-  return (
-    <div className="stack">
-      <PageHeader
-        title="Notifications"
-        description="Updates from the LaundryLoop workspace."
-        actions={
+  const heading = (
+    <PageHeader
+      title="Notifications"
+      description={
+        role === 'customer'
+          ? 'Your cycles, queue turns and repairs.'
+          : 'Updates from the LaundryLoop workspace.'
+      }
+      actions={
+        <>
+          {role === 'customer' && (
+            <ActionLink to="/customer/notifications/customise">
+              <SlidersHorizontal size={17} aria-hidden="true" />
+              Customise
+            </ActionLink>
+          )}
           <Button onClick={() => dispatch({ type: 'read-all', role })} disabled={!unread}>
             Mark all as read
           </Button>
-        }
-      />
+        </>
+      }
+    />
+  )
+  return (
+    <div className="stack">
+      {role === 'customer' ? <Cover>{heading}</Cover> : heading}
       <Panel>
         <div className="split filter-toolbar">
           <div className="segmented" aria-label="Read status">
@@ -236,7 +254,9 @@ function Notifications({ role }: { role: Role }) {
             onChange={(event) => setCategory(event.target.value)}
           >
             <option value="all">All categories</option>
-            {Object.entries(categoryLabels).map(([id, label]) => (
+            {Object.entries(categoryLabels)
+              .filter(([id]) => (role === 'customer' ? id !== 'integration' : id !== 'promo'))
+              .map(([id, label]) => (
               <option key={id} value={id}>
                 {label}
               </option>
@@ -290,7 +310,17 @@ function CustomerSettings() {
   const areas = [...new Set(Object.values(ws.shops).map((shop) => shop.area))].sort()
   return (
     <div className="stack">
-      <PageHeader title="Settings" description="Personalise your search and in-app alerts." />
+      <Cover>
+        <PageHeader title="Settings" description="Personalise your search and notifications." />
+      </Cover>
+      <Link className="settings-link" to="/customer/notifications/customise">
+        <Bell size={21} aria-hidden="true" />
+        <span>
+          <strong>Customise notifications</strong>
+          <small>Choose which ones you get and how early</small>
+        </span>
+        <ChevronRight size={20} aria-hidden="true" />
+      </Link>
       <Panel className="form-panel">
         <form
           className="stack"
@@ -338,22 +368,6 @@ function CustomerSettings() {
               </select>
             </Field>
           </div>
-          <h2>In-app alerts</h2>
-          {(['cycle', 'availability', 'queue', 'maintenance'] as const).map((category) => (
-            <label className="check-row" key={category}>
-              <input
-                type="checkbox"
-                checked={preferences.alerts[category]}
-                onChange={(event) =>
-                  setPreferences({
-                    ...preferences,
-                    alerts: { ...preferences.alerts, [category]: event.target.checked },
-                  })
-                }
-              />
-              {categoryLabels[category]} updates
-            </label>
-          ))}
           {error && (
             <p className="form-error" role="alert">
               {error}
@@ -402,6 +416,7 @@ function AppRoutes({ role }: { role: Role }) {
       <Route path="/customer/usage" element={<LegacyBusyHours />} />
       <Route path="/customer/reports/new" element={<NewReport />} />
       <Route path="/customer/reports/:id?" element={<Reports />} />
+      <Route path="/customer/notifications/customise" element={<NotificationSettings />} />
       <Route path="/customer/settings" element={<CustomerSettings />} />
       <Route path="/operator" element={<Navigate replace to="/operator/overview" />} />
       <Route path="/operator/overview" element={<OperatorOverview />} />
@@ -503,7 +518,7 @@ export function App() {
     .find((item) => inSection(location.pathname, role, item))
   const pageLabel =
     section?.label ??
-    (location.pathname.endsWith('/notifications')
+    (location.pathname.includes('/notifications')
       ? 'Notifications'
       : location.pathname.endsWith('/settings')
         ? 'Settings'
@@ -622,7 +637,7 @@ export function App() {
             )}
             <Link
               to={`/${role}/notifications`}
-              className={`bell-link ${location.pathname.endsWith('/notifications') ? 'bell-active' : ''}`}
+              className={`bell-link ${location.pathname.includes('/notifications') ? 'bell-active' : ''}`}
               aria-label="Notifications"
               title={unread ? `${unread} unread notifications` : 'Notifications'}
             >

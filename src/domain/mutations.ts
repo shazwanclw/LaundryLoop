@@ -19,7 +19,7 @@ export function notify(
 ) {
   if (
     ws.notifications[message.id] ||
-    (message.role === 'customer' && !ws.preferences.alerts[message.category])
+    (message.role === 'customer' && ws.preferences.alerts[message.category] === false)
   )
     return
   ws.notifications[message.id] = { ...message, createdAt: message.createdAt ?? ws.now, read: false }

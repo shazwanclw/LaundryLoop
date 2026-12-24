@@ -1,7 +1,7 @@
 import { createCase, isClosedCase } from './maintenance'
 import { accepted, nextId, notify, rejected } from './mutations'
 import { DEMO_AFTER, DEMO_START, MINUTE } from './seed'
-import { currentCycle, machineState } from './selectors'
+import { currentCycle, getHoursInfo, machineState, money, shopAvailability, shopMachines } from './selectors'
 import type { Command, Cycle, Machine, Result, Workspace } from './types'
 
 function recordMachine(
@@ -128,6 +128,67 @@ export function simulateMachine(
   }
 }
 
+/** The early reminder the customer asked for, sent once as the clock passes it. */
+function remindEarly(ws: Workspace, before: number) {
+  const lead = (ws.preferences.remindBefore ?? 0) * MINUTE
+  if (!lead) return
+  for (const item of Object.values(ws.tracking)) {
+    const machine = ws.machines[item.machineId]
+    const due = item.endsAt - lead
+    if (
+      !machine ||
+      !item.alerts ||
+      item.completedAt !== undefined ||
+      item.stoppedAt !== undefined ||
+      due <= before ||
+      due > ws.now ||
+      item.endsAt <= ws.now ||
+      (item.kind === 'verified' && !ws.integrations[machine.shopId].connected)
+    )
+      continue
+    notify(ws, {
+      id: `early:${item.id}`,
+      role: 'customer',
+      category: 'cycle',
+      title: `${machine.label} · ${Math.ceil((item.endsAt - ws.now) / MINUTE)} min left`,
+      body: `Time to head back to ${ws.shops[machine.shopId].name}.`,
+      shopId: machine.shopId,
+      createdAt: due,
+      href: `/customer/my-laundry?session=${item.id}`,
+    })
+  }
+}
+
+const TIP_HOUR = 18
+const tipDay = (at: number) => Math.floor((at + (8 - TIP_HOUR) * 60 * MINUTE) / (1440 * MINUTE))
+
+/** One tip each evening: a saved or nearby shop that is open and has machines free. */
+function sendEveningTip(ws: Workspace, before: number) {
+  if (tipDay(before) === tipDay(ws.now)) return
+  const free = (id: string) => {
+    const counts = shopAvailability(ws, ws.shops[id])
+    return counts.washer.free + counts.dryer.free
+  }
+  const shop = Object.values(ws.shops)
+    .filter((item) => getHoursInfo(item.hours, ws.now).open && free(item.id) > 1)
+    .sort(
+      (a, b) =>
+        Number(ws.favourites.includes(b.id)) - Number(ws.favourites.includes(a.id)) ||
+        a.distanceKm - b.distanceKm,
+    )[0]
+  if (!shop) return
+  const from = Math.min(...shopMachines(ws, shop.id).map((machine) => machine.price))
+  notify(ws, {
+    id: `tip:${tipDay(ws.now)}`,
+    role: 'customer',
+    category: 'promo',
+    shopId: shop.id,
+    title: 'Good time to do laundry',
+    body: `${free(shop.id)} machines are free at ${shop.name}, from ${money(from)}.`,
+    href: `/customer/laundromats/${shop.id}`,
+  })
+}
+
 export function moveClock(ws: Workspace, at: number) {
   const before = ws.now
   ws.now = Math.max(before, at)
@@ -167,6 +228,9 @@ export function moveClock(ws: Workspace, at: number) {
   }
 
   for (const feed of Object.values(ws.integrations)) if (feed.connected) feed.lastSeen = ws.now
+  remindEarly(ws, before)
+  sendEveningTip(ws, before)
+
   const window = 12 * MINUTE
   if (ws.clockMode === 'auto' && Math.floor(before / window) !== Math.floor(ws.now / window)) {
     const machine = ws.machines['loop-lagoon-w06']

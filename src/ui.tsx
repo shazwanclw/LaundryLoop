@@ -142,6 +142,47 @@ export function PageHeader({
   )
 }
 
+const themeColor = () => document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+
+/** The coloured top of a main page on phones. Larger screens show its contents as they are. */
+export function Cover({ edge = 'sheet', children }: { edge?: 'sheet' | 'arc' | 'wave'; children: ReactNode }) {
+  useEffect(() => {
+    const meta = themeColor()
+    const colour = getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()
+    meta?.setAttribute('content', colour)
+    return () => meta?.setAttribute('content', '#ffffff')
+  }, [])
+  return (
+    <div className={`cover cover-${edge}`}>
+      {children}
+      {edge === 'wave' && (
+        <svg className="cover-edge" viewBox="0 0 390 40" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 22C46 4 104 2 168 13s132 21 222 5V40H0Z" />
+        </svg>
+      )}
+    </div>
+  )
+}
+
+/** A row of slides people swipe through, with the current slide and a way to move to another. */
+export function useSlides(count: number) {
+  const track = useRef<HTMLDivElement>(null)
+  const [index, setIndex] = useState(0)
+  function show(next: number, behavior: ScrollBehavior = 'smooth') {
+    const slides = Array.from(track.current?.children ?? []) as HTMLElement[]
+    if (slides[next])
+      track.current?.scrollTo({ left: slides[next].offsetLeft - slides[0].offsetLeft, behavior })
+  }
+  function onScroll() {
+    const element = track.current
+    const [first, second] = Array.from(element?.children ?? []) as HTMLElement[]
+    if (!element || !first) return
+    const step = second ? second.offsetLeft - first.offsetLeft : element.clientWidth
+    setIndex(Math.min(count - 1, Math.max(0, Math.round(element.scrollLeft / step))))
+  }
+  return { track, index, show, onScroll }
+}
+
 export function Panel({
   children,
   className = '',

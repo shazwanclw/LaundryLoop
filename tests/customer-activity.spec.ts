@@ -163,3 +163,27 @@ test('a failed maintenance check remains restricted and public updates exclude s
   await expect(page.getByText('Resolved', { exact: true })).toBeVisible()
   await expect(page.getByText('Staff verified the repair and resolved this case.')).toBeVisible()
 })
+
+test('customers choose their notifications and the choice is kept', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/customer/notifications')
+  await page.getByRole('link', { name: 'Customise' }).click()
+  const cycle = page.getByRole('switch', { name: 'Cycle finished' })
+  await expect(cycle).toBeChecked()
+  await cycle.click()
+  await page.getByRole('radio', { name: '10 min' }).check()
+  await page.reload()
+  await expect(cycle).not.toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Queue turn' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: '10 min' })).toBeChecked()
+})
+
+test('the drop-off list keeps waiting times for the shop page', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/customer/drop-off')
+  const cards = page.locator('.activity-counter-card')
+  await expect(cards).toHaveCount(8)
+  await expect(cards.getByText('Estimated counter wait')).toHaveCount(0)
+  await cards.first().getByRole('link', { name: 'View service' }).click()
+  await expect(page.getByText('Estimated counter wait')).toBeVisible()
+})

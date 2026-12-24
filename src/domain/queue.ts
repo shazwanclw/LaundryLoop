@@ -5,6 +5,7 @@ import {
   counterStateLabels,
   getQueue,
   getQueueInfo,
+  getTicketProgress,
   isActiveTicket,
 } from './selectors'
 import type {
@@ -124,7 +125,35 @@ export function cancelOwnTicket(ws: Workspace, id: string) {
   return accepted(id)
 }
 
+/** The customer's own wait at a counter, while their ticket is still in line. */
+function ownWait(ws: Workspace, shopId: string) {
+  const ticket = getQueue(ws, shopId).find(
+    (item) => item.customerId === CUSTOMER_ID && item.status === 'waiting',
+  )
+  return ticket && { ticket, ...getTicketProgress(ws, ticket) }
+}
+
 export function updateQueue(
+  ws: Workspace,
+  command: Extract<Command, { type: 'queue-action' }>,
+  ownerId: string,
+): Result {
+  const lead = ws.preferences.remindBefore ?? 0
+  const before = ownWait(ws, command.shopId)
+  const result = applyQueueAction(ws, command, ownerId)
+  const after = ownWait(ws, command.shopId)
+  if (result.ok && before && after && before.etaMinutes > lead && after.etaMinutes <= lead)
+    notifyTicket(
+      ws,
+      after.ticket,
+      'soon',
+      `${after.ticket.id} · Almost your turn`,
+      `${after.ahead ? `${after.ahead} ahead of you, about ${after.etaMinutes} min` : 'You’re next'} at ${ws.shops[command.shopId].name}.`,
+    )
+  return result
+}
+
+function applyQueueAction(
   ws: Workspace,
   command: Extract<Command, { type: 'queue-action' }>,
   ownerId: string,

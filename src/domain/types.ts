@@ -15,7 +15,7 @@ export type CaseStatus =
 export type TicketStatus = 'waiting' | 'called' | 'serving' | 'handed-over' | 'cancelled' | 'no-show'
 export type OrderStatus = 'received' | 'washing' | 'drying' | 'ready' | 'collected'
 export type CounterState = 'open' | 'closed' | 'paused' | 'full' | 'cutoff'
-export type Category = 'cycle' | 'availability' | 'queue' | 'maintenance' | 'integration'
+export type Category = 'cycle' | 'availability' | 'queue' | 'maintenance' | 'integration' | 'promo'
 
 export interface DayHours {
   open: string
@@ -181,7 +181,10 @@ export interface Preferences {
   displayName: string
   defaultArea: string
   preferredType: 'any' | MachineType
-  alerts: Record<Category, boolean>
+  /** A category is on unless it is set to false, so older saves get new kinds of notification. */
+  alerts: Partial<Record<Category, boolean>>
+  /** Minutes of warning before a cycle ends or a ticket is called. 0 or missing means none. */
+  remindBefore?: number
 }
 export interface Workspace {
   schemaVersion: 1

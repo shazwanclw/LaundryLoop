@@ -73,6 +73,49 @@ describe('LaundryLoop workspace', () => {
     expect(Object.values(later.tracking)[0].completedAt).toBeDefined()
   })
 
+  it('warns the customer early, once, for the lead time they chose', () => {
+    const early = (remindBefore: number) => {
+      const seed = createSeed()
+      const set = change(seed, { type: 'save-preferences', preferences: { ...seed.preferences, remindBefore } })
+      const tracked = change(set, { type: 'track-cycle', machineId: running, code: 'LOOP-4281' })
+      const near = change(tracked, { type: 'advance-time', minutes: 4 })
+      const later = change(near, { type: 'advance-time', minutes: 1 })
+      return Object.values(later.notifications).filter((item) => item.id.startsWith('early:'))
+    }
+    expect(early(5)).toHaveLength(1)
+    expect(early(5)[0].title).toBe('Washer 02 · 4 min left')
+    expect(early(0)).toHaveLength(0)
+  })
+
+  it('sends only the kinds of notification a customer left on', () => {
+    const run = (off: 'cycle' | 'promo' | 'queue' | null) => {
+      const seed = createSeed()
+      const alerts = off ? { ...seed.preferences.alerts, [off]: false } : seed.preferences.alerts
+      let ws = change(seed, { type: 'save-preferences', preferences: { ...seed.preferences, alerts } })
+      ws = change(ws, { type: 'track-cycle', machineId: running, code: 'LOOP-4281' })
+      ws = change(ws, { type: 'join-queue', shopId: 'shop-07', serviceId: 'wash-fold', bags: 1 })
+      const owner = ws.shops['shop-07'].ownerId
+      ws = applyCommand(ws, { type: 'queue-action', shopId: 'shop-07', action: 'call-next' }, owner).workspace
+      ws = change(ws, { type: 'advance-time', minutes: 8 * 60 })
+      return new Set(Object.values(ws.notifications).filter((item) => item.role === 'customer').map((item) => item.category))
+    }
+    expect(run(null)).toEqual(new Set(['cycle', 'queue', 'promo']))
+    expect(run('cycle')).toEqual(new Set(['queue', 'promo']))
+    expect(run('queue')).toEqual(new Set(['cycle', 'promo']))
+    expect(run('promo')).toEqual(new Set(['cycle', 'queue']))
+  })
+
+  it('tells a waiting customer when their turn is close', () => {
+    let ws = change(createSeed(), { type: 'join-queue', shopId: lagoon, serviceId: 'wash-fold', bags: 1 })
+    const soon = () => Object.values(ws.notifications).filter((item) => item.id.endsWith(':soon'))
+    ws = change(ws, { type: 'queue-action', shopId: lagoon, action: 'call-next' })
+    expect(soon()).toHaveLength(0)
+    const first = Object.values(ws.tickets).find((item) => item.status === 'called')!
+    ws = change(ws, { type: 'queue-action', shopId: lagoon, action: 'no-show', ticketId: first.id })
+    expect(soon()).toHaveLength(1)
+    expect(soon()[0].title).toMatch(/Almost your turn$/)
+  })
+
   it('keeps a machine ready when automatic playback sends its availability alert', () => {
     const machineId = 'loop-lagoon-w06'
     const following = change(createSeed(), { type: 'toggle-follow', machineId })

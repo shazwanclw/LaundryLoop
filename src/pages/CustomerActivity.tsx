@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   Bell,
   BellRing,
   Camera,
@@ -59,6 +60,7 @@ import {
   Badge,
   BrowseSearch,
   Button,
+  Cover,
   Dialog,
   EmptyState,
   Field,
@@ -66,9 +68,12 @@ import {
   MachineBadge,
   PageHeader,
   Panel,
+  phoneLayout,
   ScrollRegion,
   SectionHeading,
+  useMediaQuery,
 } from '../ui'
+import { shopPhoto } from '../shopPhoto'
 import './activity.css'
 
 const DROP_OFF = '/customer/drop-off'
@@ -551,15 +556,17 @@ export function MyLaundry() {
 
   return (
     <div className="activity-page">
-      <PageHeader
-        title="My Laundry"
-        description="Track a wash, check a drop-off or follow a repair."
-        actions={
-          <ActionLink to="/customer/explore" variant="secondary">
-            Find laundry
-          </ActionLink>
-        }
-      />
+      <Cover>
+        <PageHeader
+          title="My Laundry"
+          description="Track a wash, check a drop-off or follow a repair."
+          actions={
+            <ActionLink to="/customer/explore" variant="secondary">
+              Find laundry
+            </ActionLink>
+          }
+        />
+      </Cover>
       <LaundryTabs current="cycles" />
       <div className="activity-tabs" role="group" aria-label="Session history">
         <button type="button" aria-pressed={tab === 'active'} onClick={() => selectTab('active')}>
@@ -686,48 +693,32 @@ function CounterCard({ shop, activeTicket }: { shop: Shop; activeTicket?: QueueT
   if (!counter) return null
   const info = getQueueInfo(ws, shop)
   const hours = getHoursInfo(counter.hours, ws.now)
-  const minPrice = counter.services.length
-    ? Math.min(...counter.services.map((service) => service.pricePerBag))
-    : undefined
+  const prices = counter.services.map((service) => service.pricePerBag)
   return (
     <Panel className="activity-counter-card">
+      <Link className="counter-photo" to={`${DROP_OFF}/${shop.id}`} tabIndex={-1} aria-hidden="true">
+        <img src={shopPhoto(ws, shop.id)} width={960} height={600} alt="" loading="lazy" />
+      </Link>
       <div className="activity-card-top">
-        <div className="activity-card-identity">
-          <span className="activity-icon">
-            <Users size={20} aria-hidden="true" />
-          </span>
-          <div>
-            <h3>{shop.name}</h3>
-            <p>
-              {shop.area} · {shop.distanceKm.toFixed(1)} km
-            </p>
-          </div>
-        </div>
+        <h3>{shop.name}</h3>
         <Badge tone={counterTones[info.status]}>{counterStateLabels[info.status]}</Badge>
       </div>
-      <div className="activity-counter-hours">
+      <p className="counter-line">
+        {prices.length > 0 && `From ${money(Math.min(...prices))} a bag · `}
+        {shop.area} · {shop.distanceKm.toFixed(1)} km
+      </p>
+      <p className="counter-line counter-hours" data-open={hours.open}>
         <Clock3 size={16} aria-hidden="true" />
-        <span>Staffed counter · {hours.label}</span>
-      </div>
-      <div className="activity-counter-services">
+        {info.status === 'open' ? hours.label : counterMessage(info.status, info.nextOpening)}
+      </p>
+      <ul className="activity-counter-services" aria-label="Services">
         {counter.services.map((service) => (
-          <span key={service.id}>{service.name}</span>
+          <li key={service.id}>
+            {service.id === 'dry-fold' ? <Wind size={15} aria-hidden="true" /> : <WashingMachine size={15} aria-hidden="true" />}
+            {service.name}
+          </li>
         ))}
-        {minPrice !== undefined && <span>From {money(minPrice)}/bag</span>}
-      </div>
-      <dl className="activity-counter-stats">
-        <div>
-          <dt>Waiting</dt>
-          <dd>{info.waiting}</dd>
-        </div>
-        <div>
-          <dt>Estimated counter wait</dt>
-          <dd>{approximateWait(info.etaMinutes)}</dd>
-        </div>
-      </dl>
-      {info.status !== 'open' && (
-        <p className="activity-counter-note">{counterMessage(info.status, info.nextOpening)}</p>
-      )}
+      </ul>
       <div className="activity-card-footer">
         <ActionLink to={`${DROP_OFF}/${shop.id}`} variant="secondary">
           View service
@@ -752,6 +743,7 @@ export function DropOffServices() {
   const [params, setParams] = useSearchParams()
   const query = params.get('q') ?? ''
   const searchWords = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  const phone = useMediaQuery(phoneLayout)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filtersId = useId()
   const [onlyOpen, setOnlyOpen] = useState(false)
@@ -797,29 +789,57 @@ export function DropOffServices() {
     setService('')
   }
 
+  const nearestOpen = [...open].sort((a, b) => a.shop.distanceKm - b.shop.distanceKm)[0]?.shop
+  const heading = (
+    <PageHeader
+      title="Drop-off services"
+      description="Choose a shop and join the queue to leave your laundry with staff."
+      actions={
+        <ActionLink to={MY_QUEUE} variant="secondary">
+          <Ticket size={16} /> My queue
+        </ActionLink>
+      }
+    />
+  )
+  const search = (
+    <div className="browse-search-row">
+      <BrowseSearch
+        label="Search drop-off counters"
+        placeholder="Shop name or area"
+        value={query}
+        onChange={updateSearch}
+      />
+      <Button onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen} aria-controls={filtersId}>
+        <SlidersHorizontal size={17} aria-hidden="true" /> <span>Filters</span>
+      </Button>
+    </div>
+  )
+
   return (
     <div className="activity-page browse-page">
-      <PageHeader
-        title="Drop-Off Services"
-        description="Choose a shop and join the queue to leave your laundry with staff."
-        actions={
-          <ActionLink to={MY_QUEUE} variant="secondary">
-            <Ticket size={16} /> My queue
-          </ActionLink>
-        }
-      />
+      {phone ? (
+        <Cover edge="wave">
+          {heading}
+          {search}
+          <Link
+            className="cover-quote"
+            to={active ? `${MY_QUEUE}?ticket=${encodeURIComponent(active.id)}` : nearestOpen ? `${DROP_OFF}/${nearestOpen.id}` : MY_QUEUE}
+          >
+            <strong>Drop the bag, keep your day</strong>
+            <span>
+              {active ? `Ticket ${active.id}` : nearestOpen ? 'See the nearest counter' : 'Counters are closed right now'}
+              <i>
+                <ArrowRight size={14} strokeWidth={2.6} aria-hidden="true" />
+              </i>
+            </span>
+            <img src="/art/bag-light.webp" width={330} height={420} alt="" />
+          </Link>
+        </Cover>
+      ) : (
+        heading
+      )}
       <Panel className="browse-controls">
-        <div className="browse-search-row">
-          <BrowseSearch
-            label="Search drop-off counters"
-            placeholder="Shop name or area"
-            value={query}
-            onChange={updateSearch}
-          />
-          <Button onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen} aria-controls={filtersId}>
-            <SlidersHorizontal size={17} aria-hidden="true" /> <span>Filters</span>
-          </Button>
-        </div>
+        {!phone && search}
         {!filtersOpen && (onlyOpen || service) && (
           <div className="split">
             <p className="browse-filter-summary">{[onlyOpen && 'Accepting tickets', service].filter(Boolean).join(' · ')}</p>
@@ -1316,15 +1336,17 @@ export function MyQueue() {
 
   return (
     <div className="activity-page">
-      <PageHeader
-        title="My Laundry"
-        description="Track a wash, check a drop-off or follow a repair."
-        actions={!active && hasHistory && (
-          <ActionLink to={DROP_OFF} variant="secondary">
-            Browse counters
-          </ActionLink>
-        )}
-      />
+      <Cover>
+        <PageHeader
+          title="My Laundry"
+          description="Track a wash, check a drop-off or follow a repair."
+          actions={!active && hasHistory && (
+            <ActionLink to={DROP_OFF} variant="secondary">
+              Browse counters
+            </ActionLink>
+          )}
+        />
+      </Cover>
       <LaundryTabs current="drop-off" />
       {active && location.state?.joined && (
         <div className="activity-confirmation" role="status">
@@ -1889,15 +1911,17 @@ export function Reports() {
 
   return (
     <div className="activity-page">
-      <PageHeader
-        title="My Laundry"
-        description="Track a wash, check a drop-off or follow a repair."
-        actions={
-          <ActionLink to={`${REPORTS}/new`} variant="primary">
-            <CircleAlert size={17} /> Report an issue
-          </ActionLink>
-        }
-      />
+      <Cover>
+        <PageHeader
+          title="My Laundry"
+          description="Track a wash, check a drop-off or follow a repair."
+          actions={
+            <ActionLink to={`${REPORTS}/new`} variant="primary">
+              <CircleAlert size={17} /> Report an issue
+            </ActionLink>
+          }
+        />
+      </Cover>
       <LaundryTabs current="reports" />
       {reports.length > 0 && (
         <Panel className="activity-filter-panel">

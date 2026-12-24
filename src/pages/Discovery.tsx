@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronRight,
   CircleAlert,
   Clock3,
   GitCompareArrows,
@@ -11,15 +13,19 @@ import {
   LocateFixed,
   Map as MapIcon,
   MapPin,
+  Pause,
+  Play,
   Search,
   SlidersHorizontal,
   UsersRound,
+  WalletCards,
   WashingMachine,
   Wind,
   X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { analyticsDate, buildUsageAnalytics, earliestHistoryDate, hourLabel } from '../domain/analytics'
 import { customerActivity, linkedReportCase } from '../domain/activity'
@@ -49,6 +55,7 @@ import {
   Badge,
   BrowseSearch,
   Button,
+  Cover,
   Dialog,
   EmptyState,
   Field,
@@ -60,7 +67,10 @@ import {
   ScrollRegion,
   SectionHeading,
   useMediaQuery,
+  useSlides,
 } from '../ui'
+import { shopPhoto } from '../shopPhoto'
+import { AreaMap, PhoneMap, shopStatus } from './ShopMap'
 import './discovery.css'
 
 const at = (path: string, params: URLSearchParams) => (params.size ? `${path}?${params}` : path)
@@ -86,23 +96,6 @@ function useShopDemand(ws: Workspace, shopId: string, day = 'all') {
     .sort((a, b) => (a.utilization ?? 0) - (b.utilization ?? 0))
   const quiet = rankedHours.find(({ hour }) => hour >= 8 && hour < 22) ?? rankedHours[0]
   return { usage, peak, quiet: quiet?.utilization !== peak?.utilization ? quiet : undefined }
-}
-
-const shopPhotos = [1, 4, 3, 5, 2]
-
-/** Shops share one photo, cropped five ways, so neighbouring cards look different. */
-function shopPhoto(ws: Workspace, shopId: string) {
-  return `/shops/${shopPhotos[Object.keys(ws.shops).indexOf(shopId) % shopPhotos.length]}.jpg`
-}
-
-/** What a customer needs to know before anything else: is it open, and is anything free? */
-function shopStatus(ws: Workspace, shop: Shop) {
-  const counts = shopAvailability(ws, shop)
-  const free = counts.washer.free + counts.dryer.free
-  if (!getHoursInfo(shop.hours, ws.now).open) return { tone: 'closed', label: 'Closed' }
-  if (counts.unknown === counts.washer.total + counts.dryer.total)
-    return { tone: 'closed', label: 'Status unknown' }
-  return free ? { tone: 'free', label: `${free} free` } : { tone: 'busy', label: 'None free' }
 }
 
 /** Free machines as tappable slots, so a customer can go from a shop to a machine in one tap. */
@@ -228,9 +221,47 @@ function ShopCard({
 
   if (phone) {
     const summary = shopStatus(ws, shop)
+    if (compact)
+      return (
+        <article className="place place-compact" id={`shop-card-${shop.id}`}>
+          <div className="place-photo">
+            <img src={shopPhoto(ws, shop.id)} width={960} height={600} alt="" loading="lazy" />
+            <span className="place-status" data-tone={summary.tone}>
+              {summary.label}
+            </span>
+            {saveButton}
+          </div>
+          <div className="place-lines">
+            <div>
+              <h3>
+                <Link to={destination}>{shop.name}</Link>
+              </h3>
+              <span>
+                <MapPin size={15} aria-hidden="true" />
+                {shop.distanceKm.toFixed(1)} km
+              </span>
+            </div>
+            <p>
+              From {money(Math.min(...machines.map((machine) => machine.price)))} · {hours.label}
+            </p>
+            <p className="place-free">
+              <WashingMachine size={16} aria-hidden="true" />
+              {counts.washer.free} {plural(counts.washer.free, 'washer')}, {counts.dryer.free}{' '}
+              {plural(counts.dryer.free, 'dryer')} free
+            </p>
+            <p className="place-tags">
+              <span>
+                <WalletCards size={14} aria-hidden="true" />
+                {shop.payments.join(' or ')}
+              </span>
+              {shop.counter && <span>Drop-off</span>}
+            </p>
+          </div>
+        </article>
+      )
     return (
       <article
-        className={`place ${compact ? 'place-compact' : ''} ${selected ? 'shop-selected' : ''}`}
+        className={`place ${selected ? 'shop-selected' : ''}`}
         id={`shop-card-${shop.id}`}
       >
         <div className="place-photo">
@@ -239,17 +270,15 @@ function ShopCard({
             {summary.label}
           </span>
           {saveButton}
-          {!compact && (
-            <Button
-              variant="ghost"
-              className="icon-button compare-button"
-              aria-label={`${compared ? 'Remove' : 'Compare'} ${shop.name}`}
-              aria-pressed={compared}
-              onClick={toggleComparison}
-            >
-              <GitCompareArrows size={18} aria-hidden="true" />
-            </Button>
-          )}
+          <Button
+            variant="ghost"
+            className="icon-button compare-button"
+            aria-label={`${compared ? 'Remove' : 'Compare'} ${shop.name}`}
+            aria-pressed={compared}
+            onClick={toggleComparison}
+          >
+            <GitCompareArrows size={18} aria-hidden="true" />
+          </Button>
         </div>
         <div className="place-head">
           <div>
@@ -259,31 +288,21 @@ function ShopCard({
             <p>
               {shop.distanceKm.toFixed(1)} km · {shop.area}
             </p>
-            {compact ? (
-              <p>
-                {counts.washer.free} {plural(counts.washer.free, 'washer')}, {counts.dryer.free}{' '}
-                {plural(counts.dryer.free, 'dryer')} free
-              </p>
-            ) : (
-              <p>
-                {matchCount !== undefined
-                  ? `${matchCount} ${plural(matchCount, 'machine')} ${matchCount === 1 ? 'matches' : 'match'}`
-                  : quiet && `Quietest ${timeRange(quiet.hour)}`}
-              </p>
-            )}
+            <p>
+              {matchCount !== undefined
+                ? `${matchCount} ${plural(matchCount, 'machine')} ${matchCount === 1 ? 'matches' : 'match'}`
+                : quiet && `Quietest ${timeRange(quiet.hour)}`}
+            </p>
           </div>
-          {!compact && (
-            <Link className="place-open" to={destination}>
-              {query.size ? 'View machines' : 'View shop'}
-            </Link>
-          )}
+          <Link className="place-open" to={destination}>
+            {query.size ? 'View machines' : 'View shop'}
+          </Link>
         </div>
-        {!compact &&
-          (['washer', 'dryer'] as const)
-            .filter((type) => !machineFilters?.type || machineFilters.type === 'any' || machineFilters.type === type)
-            .map((type) => (
-              <MachineSlots key={type} ws={ws} shop={shop} type={type} destination={destination} />
-            ))}
+        {(['washer', 'dryer'] as const)
+          .filter((type) => !machineFilters?.type || machineFilters.type === 'any' || machineFilters.type === type)
+          .map((type) => (
+            <MachineSlots key={type} ws={ws} shop={shop} type={type} destination={destination} />
+          ))}
       </article>
     )
   }
@@ -382,127 +401,6 @@ function ShopCard({
   )
 }
 
-function AreaMap({
-  shops,
-  ws,
-  selected,
-  onSelect,
-  compact = false,
-  pins,
-}: {
-  shops: Shop[]
-  ws: Workspace
-  selected?: string
-  onSelect?: (id: string) => void
-  compact?: boolean
-  pins?: Map<string, number>
-}) {
-  return (
-    <div
-      className={`area-map ${compact ? 'area-map-compact' : ''}`}
-      aria-label="Bandar Sunway shop map"
-    >
-      <div className="map-body">
-        <svg className="map-base" viewBox="0 0 600 350" aria-hidden="true" preserveAspectRatio="none">
-          <rect width="600" height="350" fill="#edf0ea" />
-          <path
-            d="M15 3 170 0 153 56 99 73 53 125 2 97Z M377 0 515 0 545 67 446 63 407 43Z M330 241 418 231 500 280 473 350 320 350 301 316Z M48 254 151 271 151 350 0 350 0 312Z"
-            fill="#dcebd9"
-          />
-          <path
-            d="M101 0C94 55 115 90 83 133S40 200 55 255L78 350M582 0C539 79 574 119 542 175S519 279 554 350"
-            stroke="#c6dbef"
-            strokeWidth="18"
-            fill="none"
-          />
-          <path
-            d="M0 78 166 108 264 76 382 84 600 134M0 254 137 220 266 226 399 193 600 216M166 0 168 71 128 167 148 291 146 350M338 0 351 102 309 182 264 259 281 350M485 0 484 101 437 170 496 278 512 350"
-            stroke="#dce1df"
-            strokeWidth="13"
-            fill="none"
-          />
-          <path
-            d="M0 78 166 108 264 76 382 84 600 134M0 254 137 220 266 226 399 193 600 216M166 0 168 71 128 167 148 291 146 350M338 0 351 102 309 182 264 259 281 350M485 0 484 101 437 170 496 278 512 350"
-            stroke="white"
-            strokeWidth="9"
-            fill="none"
-          />
-          <path
-            d="M0 181 140 151 253 143 344 156 443 125 600 164M0 307 145 287 249 310 394 283 600 287M217 0 202 118 216 232 171 350M404 0 389 84 387 190 429 283 410 350M0 41 119 46 241 29 337 35 481 49 600 43M76 174 93 235 103 350M574 162 587 281 565 350"
-            stroke="white"
-            strokeWidth="4"
-            fill="none"
-          />
-          <path
-            d="M261 0 275 76 235 144 263 225 246 311M136 220 113 272 148 292M493 209 554 181M324 236 389 238 423 280M348 157 306 185 255 174 221 208"
-            stroke="#fafbf9"
-            strokeWidth="3"
-            fill="none"
-          />
-        </svg>
-        <span className="map-neighbourhood">BANDAR SUNWAY</span>
-        <span className="map-label map-label-a">Lagoon</span>
-        <span className="map-label map-label-b">Sunway Geo</span>
-        <span className="map-label map-label-c">PJS 11</span>
-        {shops.map((shop) => {
-          const counts = shopAvailability(ws, shop)
-          const open = getHoursInfo(shop.hours, ws.now).open
-          const free = pins?.get(shop.id) ?? counts.washer.free + counts.dryer.free
-          const unknown = counts.unknown === counts.washer.total + counts.dryer.total
-          const tone = !open ? 'closed' : unknown ? 'unknown' : free > 0 ? 'free' : 'busy'
-          const description = !open
-            ? 'Closed'
-            : unknown
-              ? 'Status unknown'
-              : `${free} ${pins ? 'matches' : 'free machines'}`
-          const text = open && !unknown ? free : '–'
-          const className = `map-pin map-pin-${tone} ${selected === shop.id ? 'map-pin-selected' : ''}`
-          const style = { left: `${shop.x}%`, top: `${shop.y}%` }
-          return onSelect ? (
-            <button
-              key={shop.id}
-              type="button"
-              style={style}
-              className={className}
-              aria-pressed={selected === shop.id}
-              aria-label={`${shop.name}, ${description}`}
-              title={`${shop.name} · ${description}`}
-              onClick={() => onSelect(shop.id)}
-            >
-              {text}
-            </button>
-          ) : (
-            <Link
-              key={shop.id}
-              style={style}
-              className={className}
-              aria-label={`${shop.name}, ${description}`}
-              title={`${shop.name} · ${description}`}
-              to={shopHref(shop.id)}
-            >
-              {text}
-            </Link>
-          )
-        })}
-      </div>
-      <div className="map-footer">
-        <span>
-          <i className="legend-free" />
-          {pins ? 'Matches' : 'Available'}
-        </span>
-        <span>
-          <i className="legend-busy" />
-          {pins ? '0 matches' : 'None free'}
-        </span>
-        <span>
-          <i className="legend-unknown" />
-          Closed / unknown
-        </span>
-      </div>
-    </div>
-  )
-}
-
 const minutesLeft = (ms: number) => `${Math.max(1, Math.ceil(ms / 60_000))} min left`
 
 /** The customer's laundry in progress, so every task can be picked up again from Home. */
@@ -584,6 +482,94 @@ function RightNow({ ws }: { ws: Workspace }) {
   )
 }
 
+interface Highlight {
+  title: string
+  action: string
+  to: string
+  art: string
+}
+
+/** Short messages beside a picture. They move on by themselves until someone pauses or touches them. */
+function HomeHighlights({ slides }: { slides: Highlight[] }) {
+  const { track, index, show, onScroll } = useSlides(slides.length)
+  const [playing, setPlaying] = useState(
+    () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
+  useEffect(() => {
+    if (!playing) return
+    const timer = window.setTimeout(() => show((index + 1) % slides.length), 5500)
+    return () => window.clearTimeout(timer)
+  }, [playing, index, slides.length])
+  return (
+    <section className="highlights" aria-label="Highlights">
+      <div className="highlights-track" ref={track} onScroll={onScroll} onPointerDown={() => setPlaying(false)}>
+        {slides.map((slide, position) => (
+          <Link key={slide.art} to={slide.to} tabIndex={position === index ? undefined : -1} aria-hidden={position !== index || undefined}>
+            <span>
+              <strong>{slide.title}</strong>
+              <span>
+                {slide.action} <ChevronRight size={17} aria-hidden="true" />
+              </span>
+            </span>
+            <img src={`/art/${slide.art}.webp`} width={350} height={420} alt="" />
+          </Link>
+        ))}
+      </div>
+      <span className="highlights-dots" aria-hidden="true">
+        {slides.map((slide, position) => (
+          <i key={slide.art} data-on={position === index} />
+        ))}
+      </span>
+      <button
+        type="button"
+        className="highlights-toggle"
+        aria-label={playing ? 'Pause highlights' : 'Play highlights'}
+        onClick={() => setPlaying(!playing)}
+      >
+        {playing ? <Pause size={15} fill="currentColor" aria-hidden="true" /> : <Play size={15} fill="currentColor" aria-hidden="true" />}
+      </button>
+    </section>
+  )
+}
+
+const bannerArt = ['basket', 'bag-light', 'stack-light']
+
+/** The staffed counters open now, one banner each. */
+function CounterBanners({ counters }: { counters: { shop: Shop; detail: string }[] }) {
+  const { track, index, onScroll } = useSlides(counters.length)
+  if (!counters.length)
+    return (
+      <Link className="counter-closed" to="/customer/drop-off">
+        <strong>Staffed drop-off is closed right now</strong>
+        <span>See opening hours</span>
+      </Link>
+    )
+  return (
+    <section className="counter-banners" aria-label="Staffed drop-off">
+      <div className="counter-track" ref={track} onScroll={onScroll}>
+        {counters.map(({ shop, detail }, position) => (
+          <article className="counter-banner" key={shop.id}>
+            <h2>Staffed drop-off</h2>
+            <p>
+              {shop.name},<br />
+              {detail}
+            </p>
+            <Link to={`/customer/drop-off/${shop.id}`}>View counter</Link>
+            <img src={`/art/${bannerArt[position % bannerArt.length]}.webp`} width={527} height={435} alt="" loading="lazy" />
+          </article>
+        ))}
+      </div>
+      {counters.length > 1 && (
+        <span className="counter-dots" aria-hidden="true">
+          {counters.map(({ shop }, position) => (
+            <i key={shop.id} data-on={position === index} />
+          ))}
+        </span>
+      )}
+    </section>
+  )
+}
+
 export function CustomerOverview() {
   const ws = useWorkspace((state) => state.ws)
   const phone = useMediaQuery(phoneLayout)
@@ -591,14 +577,21 @@ export function CustomerOverview() {
   const navigate = useNavigate()
   const shops = Object.values(ws.shops).sort(nearest)
   const available = shops.map((shop) => ({ shop, counts: shopAvailability(ws, shop) }))
+  const dispatch = useWorkspace((state) => state.dispatch)
+  const area = ws.preferences.defaultArea
   const closest = available
     .filter((item) => item.counts.washer.free + item.counts.dryer.free > 0)
+    .sort((a, b) => Number(b.shop.area === area) - Number(a.shop.area === area))
     .slice(0, phone ? 5 : 2)
     .map((item) => item.shop)
   const counters = shops
     .map((shop) => ({ shop, counter: getQueueInfo(ws, shop) }))
     .filter((item) => item.shop.counter && item.counter.status === 'open')
   const staffed = counters[0]
+  const areas = [...new Set(shops.map((shop) => shop.area))].sort()
+  const bagFrom = Math.min(
+    ...shops.flatMap((shop) => shop.counter?.services.map((service) => service.pricePerBag) ?? []),
+  )
   const filters = (type?: 'washer' | 'dryer', quickCapacity?: number) => {
     const params = new URLSearchParams({ available: '1', open: '1' })
     if (type) params.set('type', type)
@@ -607,9 +600,126 @@ export function CustomerOverview() {
     return at('/customer/explore', params)
   }
 
+  function submitSearch(event: FormEvent) {
+    event.preventDefault()
+    const params = new URLSearchParams()
+    if (search.trim()) params.set('q', search.trim())
+    if (!search.trim() && area) params.set('area', area)
+    if (ws.preferences.preferredType !== 'any') params.set('type', ws.preferences.preferredType)
+    navigate(at('/customer/explore', params))
+  }
+
+  if (phone)
+    return (
+      <div className="overview stack">
+        <div className="home-top">
+          <Cover edge="arc">
+            <h1 className="sr-only">Find laundry nearby</h1>
+            <label className="home-area">
+              <MapPin size={17} aria-hidden="true" />
+              <select
+                aria-label="Your area"
+                value={area}
+                onChange={(event) =>
+                  dispatch({
+                    type: 'save-preferences',
+                    preferences: { ...ws.preferences, defaultArea: event.target.value },
+                  })
+                }
+              >
+                <option value="">Bandar Sunway, Selangor</option>
+                {areas.map((name) => (
+                  <option key={name} value={name}>
+                    {name}, Bandar Sunway
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={18} aria-hidden="true" />
+            </label>
+            <form role="search" className="hero-search" onSubmit={submitSearch}>
+              <Search size={21} aria-hidden="true" />
+              <input
+                aria-label="Search laundromats"
+                placeholder="Find laundry nearby"
+                enterKeyHint="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              <Button variant="primary" type="submit" aria-label="Search" hidden={!search.trim()}>
+                <ArrowRight size={20} aria-hidden="true" />
+              </Button>
+            </form>
+            <HomeHighlights
+              slides={[
+                {
+                  title: 'Fresh laundry, without the wait.',
+                  action: 'See what’s free now',
+                  to: '/customer/explore?available=1&open=1',
+                  art: 'washer-light',
+                },
+                {
+                  title: `Leave it with staff. Wash or dry and fold from ${money(bagFrom)} a bag.`,
+                  action: 'Find a counter',
+                  to: '/customer/drop-off',
+                  art: 'bag-light',
+                },
+                {
+                  title: 'Duvet day? Big washers take 12 kg and up.',
+                  action: 'Find a big washer',
+                  to: filters('washer', 12),
+                  art: 'stack-light',
+                },
+              ]}
+            />
+          </Cover>
+          <nav className="home-shortcuts" aria-label="Shortcuts">
+            {[
+              { to: filters('washer'), art: 'washer', label: 'Washers' },
+              { to: filters('dryer'), art: 'dryer', label: 'Dryers' },
+              { to: '/customer/drop-off', art: 'bag', label: 'Drop-off' },
+              { to: filters('washer', 12), art: 'stack', label: '12 kg and up' },
+            ].map(({ to, art, label }) => (
+              <Link key={art} to={to}>
+                <img src={`/art/${art}.webp`} width={200} height={240} alt="" />
+                {label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+        <RightNow ws={ws} />
+        <section className="nearby-section" aria-labelledby="nearby-title">
+          <header className="home-heading">
+            <h2 id="nearby-title">Open nearby</h2>
+            <Link to="/customer/explore?available=1&open=1" aria-label="See all open laundromats">
+              <ChevronRight size={22} aria-hidden="true" />
+            </Link>
+          </header>
+          {closest.length ? (
+            <div className="nearby-grid">
+              {closest.map((shop) => (
+                <ShopCard shop={shop} ws={ws} key={shop.id} compact />
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              title="No confirmed availability nearby"
+              description="Check opening hours and the latest machine updates."
+              action={<ActionLink to="/customer/explore">Find laundry</ActionLink>}
+            />
+          )}
+        </section>
+        <CounterBanners
+          counters={counters.slice(0, 3).map(({ shop, counter }) => ({
+            shop,
+            detail: counter.etaMinutes ? `about ${counter.etaMinutes} min wait` : 'no wait right now',
+          }))}
+        />
+      </div>
+    )
+
   return (
     <div className="overview stack">
-      {!phone && <RightNow ws={ws} />}
+      <RightNow ws={ws} />
       <section className="discovery-hero" aria-labelledby="overview-title">
         <div className="hero-content">
           <p className="hero-location">
@@ -620,15 +730,7 @@ export function CustomerOverview() {
           <form
             role="search"
             className="hero-search"
-            onSubmit={(event) => {
-              event.preventDefault()
-              const params = new URLSearchParams()
-              if (search.trim()) params.set('q', search.trim())
-              if (!search.trim() && ws.preferences.defaultArea) params.set('area', ws.preferences.defaultArea)
-              if (ws.preferences.preferredType !== 'any')
-                params.set('type', ws.preferences.preferredType)
-              navigate(at('/customer/explore', params))
-            }}
+            onSubmit={submitSearch}
           >
             <Search size={19} aria-hidden="true" />
             <input
@@ -638,33 +740,27 @@ export function CustomerOverview() {
               onChange={(event) => setSearch(event.target.value)}
             />
             <Button variant="primary" type="submit" aria-label="Search">
-              {phone ? <ArrowRight size={20} aria-hidden="true" /> : 'Search'}
+              Search
             </Button>
           </form>
           <div className="hero-shortcuts">
             <Link to={filters('washer')}>
-              <WashingMachine size={phone ? 24 : 15} aria-hidden="true" />
-              {phone ? 'Washers' : 'Washers free now'}
+              <WashingMachine size={15} aria-hidden="true" />
+              Washers free now
             </Link>
             <Link to={filters('dryer')}>
-              <Wind size={phone ? 24 : 15} aria-hidden="true" />
-              {phone ? 'Dryers' : 'Dryers free now'}
+              <Wind size={15} aria-hidden="true" />
+              Dryers free now
             </Link>
-            <Link to="/customer/drop-off">
-              {phone && <UsersRound size={24} aria-hidden="true" />}
-              Drop-off
-            </Link>
+            <Link to="/customer/drop-off">Drop-off</Link>
             <Link to={filters('washer', 12)}>
-              <Layers3 size={phone ? 24 : 15} aria-hidden="true" />
+              <Layers3 size={15} aria-hidden="true" />
               12 kg and up
             </Link>
           </div>
         </div>
-        {!phone && (
-          <img className="hero-photo" src="/laundromat-evergreen.jpg" width={1536} height={1024} alt="" />
-        )}
+        <img className="hero-photo" src="/shops/hero.jpg" width={1536} height={1024} alt="" />
       </section>
-      {phone && <RightNow ws={ws} />}
       <div className="overview-discovery">
         <section className="stack nearby-section">
           <SectionHeading
@@ -692,7 +788,7 @@ export function CustomerOverview() {
             </Panel>
           )}
         </section>
-        {!phone && <section className="stack map-section">
+        <section className="stack map-section">
           <SectionHeading
             title="Nearby map"
             action={
@@ -702,9 +798,9 @@ export function CustomerOverview() {
             }
           />
           <AreaMap shops={[...shops.slice(0, 3), ...shops.slice(5, 7)]} ws={ws} compact />
-        </section>}
+        </section>
       </div>
-      {!phone && <ComparisonTray ws={ws} />}
+      <ComparisonTray ws={ws} />
       <div>
         <Panel className="preview-panel">
           <SectionHeading
@@ -791,7 +887,9 @@ function FilterBar({
   update,
   params,
   results,
+  heading,
 }: {
+  heading: ReactNode
   ws: Workspace
   filters: BrowseFilters
   update: UpdateFilters
@@ -825,19 +923,25 @@ function FilterBar({
     ))
   }
 
+  const search = (
+    <div className="browse-search-row">
+      <BrowseSearch
+        label="Search laundromats"
+        placeholder="Shop name or area"
+        value={filters.query ?? ''}
+        onChange={(query) => update({ q: query })}
+      />
+      <Button onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls={filtersId}>
+        <SlidersHorizontal size={17} aria-hidden="true" /> <span>Filters</span>
+      </Button>
+    </div>
+  )
+
   return (
+    <>
+    {phone ? <Cover>{heading}{search}</Cover> : heading}
     <Panel className="browse-controls">
-      <div className="browse-search-row">
-        <BrowseSearch
-          label="Search laundromats"
-          placeholder="Shop name or area"
-          value={filters.query ?? ''}
-          onChange={(query) => update({ q: query })}
-        />
-        <Button onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls={filtersId}>
-          <SlidersHorizontal size={17} aria-hidden="true" /> <span>Filters</span>
-        </Button>
-      </div>
+      {!phone && search}
       {phone && <QuickFilters filters={filters} update={update} />}
       {!expanded && activeFilters.length > 0 && (
         <div className="split">
@@ -948,6 +1052,7 @@ function FilterBar({
         </div>
       </FilterOptions>
     </Panel>
+    </>
   )
 }
 
@@ -1032,29 +1137,6 @@ function Pager({
   )
 }
 
-/** The shop picked on the phone map, as a card floating over it. */
-function MapPeek({ ws, shop }: { ws: Workspace; shop: Shop }) {
-  const summary = shopStatus(ws, shop)
-  const counts = shopAvailability(ws, shop)
-  return (
-    <Link className="map-peek" to={shopHref(shop.id)}>
-      <img src={shopPhoto(ws, shop.id)} width={960} height={600} alt="" />
-      <span>
-        <span className="place-status" data-tone={summary.tone}>
-          {summary.label}
-        </span>
-        <strong>{shop.name}</strong>
-        <span>
-          {shop.distanceKm.toFixed(1)} km · {shop.area}
-        </span>
-        <span>
-          {counts.washer.free} {plural(counts.washer.free, 'washer')}, {counts.dryer.free} {plural(counts.dryer.free, 'dryer')} free
-        </span>
-      </span>
-    </Link>
-  )
-}
-
 export function Explore() {
   const ws = useWorkspace((state) => state.ws)
   const phone = useMediaQuery(phoneLayout)
@@ -1087,7 +1169,8 @@ export function Explore() {
   }
   results.sort(
     (a, b) =>
-      (a.id === selected ? -1 : b.id === selected ? 1 : sortValue(a) - sortValue(b)) || nearest(a, b),
+      (phone || (a.id !== selected && b.id !== selected) ? sortValue(a) - sortValue(b) : a.id === selected ? -1 : 1) ||
+      nearest(a, b),
   )
   const key = `${params}|${sort}|${selected}`
   const page =
@@ -1110,11 +1193,13 @@ export function Explore() {
 
   return (
     <div className="stack browse-page">
-      <PageHeader
-        title="Find laundry"
-        description="Choose a shop by distance, price and free machines."
-      />
       <FilterBar
+        heading={
+          <PageHeader
+            title="Find laundry"
+            description="Choose a shop by distance, price and free machines."
+          />
+        }
         ws={ws}
         params={params}
         filters={filters}
@@ -1155,11 +1240,19 @@ export function Explore() {
         </div>
       </div>
       {results.length ? (
+        phone && mapMode ? (
+          <div className="phone-map-frame">
+            {viewSwitch}
+            <PhoneMap
+              ws={ws}
+              shops={results}
+              selected={selected}
+              onSelect={setSelected}
+              pins={showMatches ? matches : undefined}
+            />
+          </div>
+        ) : (
         <div className={mapMode ? 'explore-split' : ''}>
-          {mapMode && viewSwitch}
-          {mapMode && phone && (
-            <MapPeek ws={ws} shop={results.find((shop) => shop.id === selected) ?? results[0]} />
-          )}
           <div className={`shop-results ${mapMode ? 'map-results' : ''}`}>
             {visible.map((shop) => (
               <ShopCard
@@ -1176,12 +1269,13 @@ export function Explore() {
             <AreaMap
               shops={results}
               ws={ws}
-              selected={phone ? selected || results[0].id : selected}
+              selected={selected}
               onSelect={setSelected}
               pins={showMatches ? matches : undefined}
             />
           )}
         </div>
+        )
       ) : (
         <Panel>
           <EmptyState
@@ -1195,12 +1289,14 @@ export function Explore() {
           />
         </Panel>
       )}
-      <Pager
-        page={page}
-        total={results.length}
-        size={8}
-        onPage={(next) => setPagination({ key, page: next })}
-      />
+      {!(phone && mapMode) && (
+        <Pager
+          page={page}
+          total={results.length}
+          size={8}
+          onPage={(next) => setPagination({ key, page: next })}
+        />
+      )}
       {!mapMode && viewSwitch}
       {!(phone && mapMode) && <ComparisonTray ws={ws} />}
     </div>
@@ -1222,7 +1318,10 @@ function MachineCard({
 }) {
   const timing = machineTiming(ws, machine)
   return (
-    <Link to={machineHref(machine)} className="discovery-machine-card">
+    <Link to={machineHref(machine)} className="discovery-machine-card" data-state={machineState(ws, machine)}>
+      <span className="machine-picture" aria-hidden="true">
+        <img src={`/art/${machine.type}.webp`} width={200} height={240} alt="" loading="lazy" />
+      </span>
       <div className="machine-card-copy">
         <strong>{machine.label}</strong>
         <span>
@@ -1325,28 +1424,41 @@ type ShopTab = 'machines' | 'busy' | 'info'
 function ShopGlance({ ws, shop }: { ws: Workspace; shop: Shop }) {
   const counts = shopAvailability(ws, shop)
   const { quiet } = useShopDemand(ws, shop.id)
+  const share = (part: number, total: number) => `${total ? Math.round((part / total) * 100) : 0}%`
   return (
     <section className="shop-glance" aria-label="Free machines right now">
       {(['washer', 'dryer'] as const).map((type) => {
         const { free, total } = counts[type]
         const Icon = type === 'washer' ? WashingMachine : Wind
         return (
-          <div key={type} data-free={free > 0}>
-            <Icon size={24} strokeWidth={1.6} aria-hidden="true" />
+          <div key={type} data-kind={type}>
+            <span className="glance-icon">
+              <Icon size={22} strokeWidth={2} aria-hidden="true" />
+            </span>
             <p>
-              <strong>{free}</strong> of {total}
-              <span>{plural(total, type)} free</span>
+              <strong>
+                {free} of {total}
+              </strong>
+              {plural(total, type)} free
             </p>
+            <i aria-hidden="true">
+              <b style={{ width: share(free, total) }} />
+            </i>
           </div>
         )
       })}
       {quiet && (
-        <div>
-          <Clock3 size={24} strokeWidth={1.6} aria-hidden="true" />
+        <div data-kind="quiet">
+          <span className="glance-icon">
+            <Clock3 size={22} strokeWidth={2} aria-hidden="true" />
+          </span>
           <p>
             <strong>{hourLabel(quiet.hour)}</strong>
-            <span>usually quietest</span>
+            is quietest
           </p>
+          <i aria-hidden="true">
+            <b style={{ width: share(quiet.utilization ?? 0, 100) }} />
+          </i>
         </div>
       )}
     </section>

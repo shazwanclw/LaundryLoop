@@ -258,7 +258,8 @@ export function createSeed(): Workspace {
       displayName: 'Alex',
       defaultArea: '',
       preferredType: 'any',
-      alerts: { cycle: true, queue: true, maintenance: true, availability: true, integration: true },
+      alerts: { cycle: true, queue: true, maintenance: true, availability: true, integration: true, promo: true },
+      remindBefore: 5,
     },
   }
 }
