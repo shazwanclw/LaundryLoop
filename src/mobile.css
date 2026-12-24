@@ -28,7 +28,8 @@
   .nav-drawer .sidebar-link { gap: 16px; min-height: 48px; margin: 0; padding: 0 24px; border-radius: 0; color: var(--ink); font-size: 1rem; font-weight: 550; }
   .nav-drawer .sidebar-link.active { background: transparent; color: var(--brand); font-weight: 750; }
   .nav-drawer .sidebar-link.active::before { height: 24px; top: calc(50% - 12px); border-radius: 0 4px 4px 0; }
-  .drawer-roles { margin-top: auto; padding: 20px 24px 0; }
+  /* Stays in view when the links above need scrolling. */
+  .drawer-roles { position: sticky; z-index: 1; bottom: 0; margin: auto 0 calc((20px + env(safe-area-inset-bottom, 0px)) * -1); padding: 14px 24px calc(20px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: #fff; }
   .drawer-roles p { margin-bottom: 8px; color: var(--muted); font-size: .84rem; }
   .drawer-roles > div { display: grid; grid-auto-flow: column; padding: 3px; border-radius: 99px; background: #edf1fb; }
   .drawer-roles button { min-height: 44px; padding: 0 6px; border: 0; border-radius: 99px; color: var(--muted); background: transparent; font-size: .82rem; font-weight: 650; }
@@ -65,7 +66,7 @@
   h3 { font-size: 1.06rem; font-weight: 720; }
 
   /* Top bar */
-  .topbar, .role-customer .topbar { padding-inline: var(--gutter); background: #fffffff2; border: 0; }
+  .topbar, .role-customer .topbar { padding-inline: var(--gutter); background: #fff; border: 0; }
   .mobile-wordmark { gap: 9px; font-size: 1.1rem; font-weight: 760; letter-spacing: -.04em; }
   .mobile-wordmark, .mobile-wordmark > span > span { color: var(--ink); }
   .mobile-wordmark img { width: 28px; height: 28px; border-radius: 8px; box-shadow: none; }
@@ -73,6 +74,7 @@
   .bell-link { margin-right: -10px; color: var(--ink); }
   .bell-link:hover, .bell-active { color: var(--ink); background: var(--wash); }
   .bell-count { top: 4px; right: 4px; color: #fff; background: #c8501d; border-color: #fff; }
+  .scope-shop { min-height: 44px; }
   .scope-strip { flex-direction: row; gap: 8px; padding: 4px var(--gutter) 0; background: transparent; border: 0; }
   .scope-strip label { display: block; flex: 1 1 0; min-width: 0; }
   .scope-strip label > :is(svg, span) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -521,8 +523,6 @@
     .op-metric-copy > span { color: var(--ink); font-size: 1rem; font-weight: 500; }
     .op-metric-copy > strong { font-size: 1.35rem; font-weight: 750; font-variant-numeric: tabular-nums; }
     .op-metric-copy > small { padding: 5px 10px; border-radius: 99px; color: var(--brand); background: var(--wash); font-size: .78rem; font-weight: 600; white-space: nowrap; }
-    .admin-clock-panel { padding: 22px; border: 0; border-radius: 22px; background: var(--brand); }
-    .admin-clock-actions .button-primary { color: var(--brand); background: #fff; border-color: #fff; }
     :is(.admin-metric, .analytics-metric), .analytics-metric:nth-child(n + 4) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 14px; padding: 13px 0; border: 0; border-bottom: 1px solid var(--line); }
     .analytics-metrics { grid-template-columns: 1fr; gap: 0; border-top: 1px solid var(--line); }
     :is(.admin-metric-label, .analytics-metric-caption) { color: var(--ink); font-size: 1rem; font-weight: 500; }

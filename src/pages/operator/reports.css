@@ -23,10 +23,10 @@
 .attention-parts { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; }
 
 .report-list { display: grid; gap: 16px; }
-.report-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
-.report-tools .op-search > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.report-tools .op-search input[type='search'] { min-height: 48px; border-radius: 99px; }
-.report-tools .filter-button { width: 48px; height: 48px; }
+.search-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+.search-tools .op-search > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.search-tools .op-search input[type='search'] { min-height: 48px; border-radius: 99px; }
+.search-tools .filter-button { width: 48px; height: 48px; }
 .report-stages { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .report-stages button { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid #cdd4e2; border-radius: 99px; color: var(--ink); background: #fff; font-size: .92rem; font-weight: 650; white-space: nowrap; }
 .report-stages button span { margin-left: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -47,6 +47,10 @@
 .problem-badges { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .problem-badges small { margin-left: auto; }
 
+.closing-list { margin: 0 0 18px; padding: 0; list-style: none; }
+.closing-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.closing-list li:last-child { border-bottom: 1px solid var(--line); }
+.closing-list span { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .reporters { display: grid; margin: 12px 0 0; padding: 0; list-style: none; }
 .reporters > li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 16px 0; }
 .reporters > li + li { border-top: 1px solid var(--line); }

@@ -39,14 +39,7 @@ test('staffed hours reject a reversed range and persist a valid closing time', a
 
 test('another owner?s case stays hidden when opened by direct link', async ({ page }) => {
   await page.goto('/operator/maintenance/M-002')
-  const hidden = page.getByRole('heading', { name: 'Maintenance case unavailable' })
-  await expect(hidden).toBeVisible()
-
-  await page.getByRole('combobox', { name: 'Owner', exact: true }).click()
-  await page.getByRole('option').nth(1).click()
-  await page.goto('/operator/maintenance/M-002')
-  await expect(page.getByRole('heading', { name: 'Dryer 02', exact: true })).toBeVisible()
-  await expect(page.getByText('Case M-002', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Report unavailable' })).toBeVisible()
   await page.goto('/operator/maintenance/M-001')
-  await expect(hidden).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Washer 04', exact: true })).toBeVisible()
 })

@@ -18,24 +18,7 @@ export function alertSettings({ preferences }: Workspace, item?: Tracking): Aler
   }
 }
 
-/** Follows duplicate links so a report shows the case that is actually being worked on. */
-export function linkedReportCase(ws: Workspace, report: FaultReport) {
-  const linked = ws.cases[report.caseId]
-  const visited = new Set<string>()
-  let current = linked
-  while (current?.status === 'duplicate' && current.linkedCaseId && !visited.has(current.id)) {
-    visited.add(current.id)
-    const next = ws.cases[current.linkedCaseId]
-    if (!next || visited.has(next.id)) break
-    current = next
-  }
-  return { original: linked, current }
-}
-
-const closedReport = (ws: Workspace, report: FaultReport) => {
-  const status = linkedReportCase(ws, report).current?.status
-  return status === 'resolved' || status === 'unconfirmed'
-}
+const closedReport = (ws: Workspace, report: FaultReport) => ws.cases[report.caseId]?.status === 'closed'
 
 /** Whether an item still belongs on the active list. Finished laundry stays while it is recent or still has an alert set. */
 export const onList = (ws: Workspace, item: Tracking) =>

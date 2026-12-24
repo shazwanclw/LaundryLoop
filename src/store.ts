@@ -1,12 +1,13 @@
 import { create } from 'zustand'
 import { applyCommand } from './domain/commands'
 import { addExamples } from './domain/examples'
+import { simplifyCases } from './domain/olderCases'
 import { reportPlaces } from './domain/issues'
 import { accepted, rejected } from './domain/mutations'
 import { createSeed, MINUTE } from './domain/seed'
+import { clockSpeeds } from './domain/simulation'
 import type { Command, PlaceId, Result, Workspace } from './domain/types'
 import { localDemo } from './team/mode'
-import { newId } from './id'
 
 const STORAGE_KEY = 'laundryloop.workspace.v1'
 const MAX_SNAPSHOT = 3_500_000
@@ -14,11 +15,10 @@ const OWNER_DEFAULT = 'owner-01'
 
 type StorageStatus = 'saved' | 'memory' | 'cloud'
 type FlashTone = 'success' | 'error' | 'alert'
-const clockDriverId = newId()
 
-export const canRunAutomaticClock = (ws: Workspace) => localDemo || ws.clockDriverId === clockDriverId
 interface Snapshot {
   ws: Workspace
+  /** Every business account belongs to this owner. */
   ownerId: string
   branchId: string
   savedAt?: number
@@ -29,15 +29,21 @@ interface WorkspaceStore extends Snapshot {
   teamConflict: boolean
   toast?: { message: string; tone: FlashTone; id: number; detail?: string; href?: string }
   dispatch: (command: Command) => Result
-  setOwner: (id: string) => void
   setBranch: (id: string) => void
   flash: (message: string, tone?: FlashTone, more?: { detail: string; href?: string }) => void
   dismissToast: () => void
-  reset: () => Result
+  /** Counts how often everything went back to the start. */
+  restarts: number
+  /** Only one tab moves the clock, so that two open tabs do not save over each other. */
+  runsClock: boolean
+  /** Puts everything back to the start, with the clock waiting or already running. */
+  reset: (running?: boolean) => Result
   exportSnapshot: () => string
   importSnapshot: (raw: string) => Result
   tick: (elapsedMilliseconds: number) => void
 }
+
+let lastTickSaved = 0
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -82,22 +88,6 @@ const retiredWording = [
   ['Simulated controller reported', 'The machine controller reported'],
   ['The simulated integration reported', 'The machine feed reported'],
   ['Check the simulated source and', 'Check the source and'],
-  ['"Fault verified"', '"Reported by the machine"'],
-  ['"Fault confirmed"', '"Repair assigned"'],
-  ['"Closed without confirmation"', '"Closed without repair"'],
-  ['"Problem found in machine check"', '"Repair needed after machine check"'],
-  ['"Working in machine check"', '"Working at the machine check"'],
-  ['Staff confirmed the issue and are arranging', 'Staff are arranging'],
-  ['Staff are reviewing this report.', 'Staff are looking into it.'],
-  ['Staff checked and could not find the problem.', 'Staff checked and no repair was needed.'],
-  ['at the shop, found the problem and are arranging', 'at the shop and are arranging'],
-  ['at the shop, found the problem and took it out of service.', 'at the shop and took it out of service until it is repaired.'],
-  [' report · Pending review"', ' report · New"'],
-  [' report · Under investigation"', ' report · Being checked"'],
-  [' report · In progress"', ' report · In repair"'],
-  [' report · Awaiting verification"', ' report · Being tested"'],
-  [' report · Resolved"', ' report · Fixed"'],
-  [' report · No problem found"', ' report · Closed"'],
 ] as const
 
 /** What a new visitor starts with. */
@@ -188,13 +178,12 @@ function decodeSnapshot(raw: string): Snapshot | undefined {
         (!record(ws.checks) || Object.values(ws.checks).some((check) => !ws.shops[check.shopId] || !Array.isArray(check.results))))
     )
       return undefined
+    simplifyCases(ws)
+    if (ws.clockSpeed !== undefined && !clockSpeeds.includes(ws.clockSpeed)) delete ws.clockSpeed
     // Saves from before machine checks get the same starting history as a new workspace.
     if (!ws.checks) addExamples(ws)
 
-    const ownerId =
-      typeof parsed.ownerId === 'string' && ws.owners[parsed.ownerId]
-        ? parsed.ownerId
-        : (Object.keys(ws.owners)[0] ?? OWNER_DEFAULT)
+    const ownerId = ws.owners[OWNER_DEFAULT] ? OWNER_DEFAULT : Object.keys(ws.owners)[0]
     const branchId =
       typeof parsed.branchId === 'string' && ws.shops[parsed.branchId]?.ownerId === ownerId
         ? parsed.branchId
@@ -216,7 +205,7 @@ function readInitial(): Snapshot & { storageStatus: StorageStatus } {
   try {
     const snapshot = decodeSnapshot(window.localStorage.getItem(STORAGE_KEY) ?? '') ?? fallback
     if (snapshot.ws.clockMode === 'auto' && snapshot.savedAt) {
-      const minutes = Math.min(1440, (Date.now() - snapshot.savedAt) / MINUTE)
+      const minutes = Math.min(1440, ((Date.now() - snapshot.savedAt) * (snapshot.ws.clockSpeed ?? 1)) / MINUTE)
       if (minutes > 0)
         snapshot.ws = applyCommand(
           snapshot.ws,
@@ -273,14 +262,13 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   ...readInitial(),
   workspaceRevision: 0,
   teamConflict: false,
+  restarts: 0,
+  runsClock: localDemo,
   dispatch(command) {
     const state = get()
     if (state.teamConflict) return rejected('Load the latest save before making another change.')
     const { workspace, result } = applyCommand(state.ws, command, state.ownerId)
     if (result.ok) {
-      if (!localDemo && command.type === 'set-clock-mode') {
-        workspace.clockDriverId = command.mode === 'auto' ? clockDriverId : undefined
-      }
       set({
         ws: workspace,
         storageStatus: persist({ ...state, ws: workspace }),
@@ -288,12 +276,6 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
       })
     }
     return result
-  },
-  setOwner(id) {
-    const state = get()
-    if (!state.ws.owners[id] || state.ownerId === id) return
-    const next = { ownerId: id, branchId: '' }
-    set({ ...next, storageStatus: persist({ ...state, ...next }) })
   },
   setBranch(id) {
     const state = get()
@@ -306,10 +288,20 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
   dismissToast() {
     set({ toast: undefined })
   },
-  reset() {
-    if (get().teamConflict) return rejected('Load the latest save before resetting the workspace.')
-    const next = { ws: startingWorkspace(), ownerId: OWNER_DEFAULT, branchId: '' }
-    set({ ...next, storageStatus: persist(next), workspaceRevision: get().workspaceRevision + 1 })
+  reset(running = false) {
+    const state = get()
+    if (state.teamConflict) return rejected('Load the latest save before resetting the workspace.')
+    const ws = startingWorkspace()
+    if (running) ws.clockMode = 'auto'
+    if (state.ws.clockSpeed) ws.clockSpeed = state.ws.clockSpeed
+    const next = { ws, ownerId: OWNER_DEFAULT, branchId: '' }
+    set({
+      ...next,
+      storageStatus: persist(next),
+      workspaceRevision: state.workspaceRevision + 1,
+      restarts: state.restarts + 1,
+      toast: undefined,
+    })
     return accepted()
   },
   exportSnapshot() {
@@ -320,8 +312,6 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
     if (get().teamConflict) return rejected('Load the latest save before importing a backup.')
     const snapshot = decodeSnapshot(raw)
     if (!snapshot) return rejected('Choose a valid LaundryLoop version 1 workspace backup.')
-    if (!localDemo)
-      snapshot.ws.clockDriverId = snapshot.ws.clockMode === 'auto' ? clockDriverId : undefined
     set({
       ...snapshot,
       storageStatus: persist(snapshot),
@@ -334,11 +324,11 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
     if (
       state.teamConflict ||
       state.ws.clockMode !== 'auto' ||
-      !canRunAutomaticClock(state.ws) ||
+      !state.runsClock ||
       elapsedMilliseconds <= 0
     )
       return
-    const minutes = Math.min(1440, elapsedMilliseconds / MINUTE)
+    const minutes = Math.min(1440, (elapsedMilliseconds * (state.ws.clockSpeed ?? 1)) / MINUTE)
     const { workspace, result } = applyCommand(
       state.ws,
       { type: 'advance-time', minutes },
@@ -352,7 +342,9 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
         (item) => item.completedAt !== state.ws.tracking[item.id]?.completedAt,
       )
     const changed =
-      eventChanged || Math.floor(state.ws.now / MINUTE) !== Math.floor(workspace.now / MINUTE)
+      eventChanged ||
+      (Math.floor(state.ws.now / MINUTE) !== Math.floor(workspace.now / MINUTE) && Date.now() - lastTickSaved > 5000)
+    if (changed) lastTickSaved = Date.now()
     set({
       ws: workspace,
       storageStatus: changed ? persist({ ...state, ws: workspace }) : state.storageStatus,

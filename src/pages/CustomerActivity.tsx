@@ -21,6 +21,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import {
   ageLabel,
   caseStatusLabels,
+  caseStatusTones,
   counterStateLabels,
   currentCycle,
   CUSTOMER_ID,
@@ -50,7 +51,6 @@ import type {
   FaultReport,
   Machine,
   MachineState,
-  MaintenanceCase,
   QueueTicket,
   Shop,
   Tracking,
@@ -62,7 +62,6 @@ import {
   customerActivity,
   laundryOf,
   laundryTimer,
-  linkedReportCase,
   remindersText,
   upcomingAlerts,
   type UpcomingAlert,
@@ -122,7 +121,7 @@ function alternativesHref(machine: Machine) {
 
 function countdown(milliseconds: number) {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1_000))
-  const minutes = String(Math.floor(seconds / 60)).padStart(2, '0')
+  const minutes = Math.floor(seconds / 60)
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
 }
 
@@ -189,9 +188,9 @@ export function CustomerMachine() {
     state === 'in-use' && machine.supportsTimer && cycle && cycle.endsAt > ws.now ? cycle : undefined
   const mine = laundryOf(ws, machine)
   const myReport = customerActivity(ws).openReports.find((report) => report.machineId === machine.id)
-  const myReportStatus = myReport ? (linkedReportCase(ws, myReport).current?.status ?? 'pending') : undefined
   const updateTime = observedAt(ws, machine)
   const checked = machineCheck(ws, machine)
+  const checkedOn = checked ? checkedWhen(ws.now, checked.check.date) : ''
   const opening = getHoursInfo(shop.hours, ws.now)
   const description =
     state === 'available' && !opening.open
@@ -227,10 +226,10 @@ export function CustomerMachine() {
           )
         }
       />
-      {myReport && myReportStatus && (
+      {myReport && (
         <p className="activity-callout" role="status">
           <CircleAlert size={18} aria-hidden="true" />
-          You reported this machine ({myReport.id}). Status: {caseStatusLabels[myReportStatus]}.
+          You reported this machine ({myReport.id}). The shop will tell you when it’s fixed.
         </p>
       )}
       <div className="activity-detail-grid">
@@ -270,8 +269,11 @@ export function CustomerMachine() {
                 <div>
                   <dt>Checked by the shop</dt>
                   <dd>
-                    {checked.result.ok ? (state === 'out-of-service' ? 'Last ' : 'Working ') : 'Problem found '}
-                    {checkedWhen(ws.now, checked.check.date)}
+                    {!checked.result.ok
+                      ? `Problem found ${checkedOn}`
+                      : state === 'out-of-service'
+                        ? checkedOn[0].toUpperCase() + checkedOn.slice(1)
+                        : `Working ${checkedOn}`}
                   </dd>
                 </div>
               )}
@@ -1455,59 +1457,29 @@ export function MyQueue() {
   )
 }
 
-const caseTones = {
-  pending: 'amber',
-  investigating: 'gold',
-  progress: 'gold',
-  verification: 'violet',
-  resolved: 'green',
-  duplicate: 'neutral',
-  unconfirmed: 'neutral',
-} as const
-
-/** Staff names for each step, in the customer's words. */
+/** Case history in the customer's words. */
 const customerSteps: Record<string, string> = {
-  'Investigation started': 'Staff are checking it',
-  'Maintenance restriction applied': 'Machine out of service',
-  'Repair recorded': 'Repair done, being tested',
-  'Verification failed': 'More repair needed',
-  'Verification passed · resolved': 'Fixed and tested',
-  'Closed without repair': 'Checked, no repair needed',
-  'Repair assigned': 'Repair being arranged',
-  'Repair needed after machine check': 'Shop checked it, repair needed',
-  'Working at the machine check': 'Shop checked, it’s working',
-  'Linked duplicate': 'Added to an existing report',
+  'Taken out of service': 'Machine out of service',
+  'Problem found at the machine check': 'The shop checked the machine',
+  'Working at the machine check': 'The shop checked it and it’s working',
+  Closed: 'Report closed',
 }
 
-function reportGroup(status: MaintenanceCase['status'] | undefined) {
-  if (!status || status === 'pending') return 'pending'
-  if (status === 'resolved') return 'resolved'
-  if (status === 'duplicate' || status === 'unconfirmed') return 'closed'
-  return 'active'
-}
+const reportStatus = (ws: Workspace, report: FaultReport) => ws.cases[report.caseId]?.status ?? 'open'
 
 function ReportDetail({ report, submitted }: { report: FaultReport; submitted?: string[] }) {
   const ws = useWorkspace((state) => state.ws)
   const shop = ws.shops[report.shopId]
   const machine = report.machineId ? ws.machines[report.machineId] : undefined
-  const { original, current } = linkedReportCase(ws, report)
-  const status = current?.status ?? 'pending'
-  const duplicate = original?.status === 'duplicate'
+  const status = reportStatus(ws, report)
   const items = [
     {
       at: report.createdAt,
       label: 'Report submitted',
       publicNote: 'Your report was sent to the laundromat operator.',
     },
-    ...(duplicate
-      ? original.timeline.filter(
-          (event) => event.at >= report.createdAt && (event.publicNote || /duplicat|link/i.test(event.label)),
-        )
-      : []),
-    ...(current?.timeline.filter(
-      (event) =>
-        event.label !== 'Report received' &&
-        (event.publicNote || /investigat|repair|verif|resolv|review|restrict|closed|progress/i.test(event.label)),
+    ...(ws.cases[report.caseId]?.timeline.filter(
+      (event) => event.at >= report.createdAt && event.label !== 'Report received' && event.publicNote,
     ) ?? []),
   ].sort((a, b) => a.at - b.at)
 
@@ -1519,7 +1491,7 @@ function ReportDetail({ report, submitted }: { report: FaultReport; submitted?: 
         back={{ to: REPORTS, label: 'My Laundry · Reports' }}
         actions={
           <>
-            {machine && status !== 'resolved' && (
+            {machine && status === 'open' && (
               <ActionLink to={alternativesHref(machine)} variant={submitted ? 'primary' : 'secondary'}>
                 Find another {machine.type}
               </ActionLink>
@@ -1540,10 +1512,10 @@ function ReportDetail({ report, submitted }: { report: FaultReport; submitted?: 
             {ws.preferences.alerts.maintenance === false ? (
               <>
                 Check back here for progress, or{' '}
-                <Link to="/customer/notifications/customise?types">turn on repair updates</Link>.
+                <Link to="/customer/notifications/customise?types">turn on report updates</Link>.
               </>
             ) : (
-              'We’ll notify you each time staff update it.'
+              'We’ll notify you when the shop fixes it.'
             )}
             {submitted.length > 1 && (
               <>
@@ -1567,7 +1539,7 @@ function ReportDetail({ report, submitted }: { report: FaultReport; submitted?: 
         <Panel className="activity-content-panel">
           <div className="activity-card-top">
             <SectionHeading title="Report details" />
-            <Badge tone={caseTones[status]}>{caseStatusLabels[status]}</Badge>
+            <Badge tone={caseStatusTones[status]}>{caseStatusLabels[status]}</Badge>
           </div>
           <dl className="activity-facts">
             <div>
@@ -1585,18 +1557,7 @@ function ReportDetail({ report, submitted }: { report: FaultReport; submitted?: 
           {report.photo && (
             <img className="activity-photo" src={report.photo} alt="Attached photo of the machine issue" />
           )}
-          {duplicate && (
-            <p className="activity-callout">
-              <CircleAlert size={18} aria-hidden="true" /> The operator linked your report to an existing
-              maintenance case. Updates appear here.
-            </p>
-          )}
-          {status === 'unconfirmed' && (
-            <p className="activity-callout">
-              <CircleAlert size={18} aria-hidden="true" /> Staff checked this and no repair was needed.
-            </p>
-          )}
-          {machine && (status === 'unconfirmed' || status === 'resolved') && (
+          {machine && status === 'closed' && (
             <ActionLink to={reportHref(machine)} variant="secondary" className="report-again">
               Still not working? Report it again
             </ActionLink>
@@ -1648,10 +1609,9 @@ export function Reports() {
 
   const query = search.trim().toLowerCase()
   const filtered = reports.filter((report) => {
-    const { current } = linkedReportCase(ws, report)
     const searchable =
       `${report.id} ${report.category} ${ws.shops[report.shopId]?.name ?? ''} ${subjectLabel(ws, report)}`.toLowerCase()
-    return searchable.includes(query) && (!filter || reportGroup(current?.status) === filter)
+    return searchable.includes(query) && (!filter || reportStatus(ws, report) === filter)
   })
 
   return (
@@ -1682,9 +1642,7 @@ export function Reports() {
             <Field label="Status">
               <Select value={filter} onChange={(event) => setFilter(event.target.value)}>
                 <option value="">All statuses</option>
-                <option value="pending">New</option>
-                <option value="active">In progress</option>
-                <option value="resolved">Fixed</option>
+                <option value="open">Open</option>
                 <option value="closed">Closed</option>
               </Select>
             </Field>
@@ -1698,12 +1656,12 @@ export function Reports() {
         phone ? (
           <ul className="report-cards">
             {filtered.map((report) => {
-              const status = linkedReportCase(ws, report).current?.status ?? 'pending'
+              const status = reportStatus(ws, report)
               return (
                 <li key={report.id}>
                   <Link to={`${REPORTS}/${encodeURIComponent(report.id)}`}>
                     <strong>{report.category}</strong>
-                    <Badge tone={caseTones[status]}>{caseStatusLabels[status]}</Badge>
+                    <Badge tone={caseStatusTones[status]}>{caseStatusLabels[status]}</Badge>
                     <span>
                       {subjectLabel(ws, report)} at {ws.shops[report.shopId]?.name}
                     </span>
@@ -1730,8 +1688,7 @@ export function Reports() {
               </thead>
               <tbody>
                 {filtered.map((report) => {
-                  const { current } = linkedReportCase(ws, report)
-                  const status = current?.status ?? 'pending'
+                  const status = reportStatus(ws, report)
                   return (
                     <tr key={report.id}>
                       <td>
@@ -1747,7 +1704,7 @@ export function Reports() {
                       </td>
                       <td>{report.category}</td>
                       <td>
-                        <Badge tone={caseTones[status]}>{caseStatusLabels[status]}</Badge>
+                        <Badge tone={caseStatusTones[status]}>{caseStatusLabels[status]}</Badge>
                       </td>
                       <td>{fmtDate(report.createdAt)}</td>
                     </tr>

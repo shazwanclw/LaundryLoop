@@ -91,6 +91,96 @@ describe('grouped reports', () => {
   })
 })
 
+describe('closing reports', () => {
+  const noise = 'Loud noise or shaking'
+
+  it('closes every problem of that machine only, and tells the people who reported it', () => {
+    let ws = run(createSeed(), report([washer], 'Won’t start'))
+    reportAs(ws, 'mira', report([washer], noise))
+    reportAs(ws, 'wei', report([`${lagoon}-w01`], noise))
+    const [mine, , other] = Object.values(ws.reports)
+    ws = run(ws, { type: 'take-out-of-service', caseId: mine.caseId })
+    expect(machineState(ws, ws.machines[washer])).toBe('out-of-service')
+    ws = run(ws, { type: 'close-reports', caseId: mine.caseId })
+    const about = Object.values(ws.cases).filter((item) => item.machineId === washer)
+    expect(about.map((item) => item.status)).toEqual(['closed', 'closed'])
+    expect(ws.cases[other.caseId].status).toBe('open')
+    expect(attentionRows(ws, Object.values(ws.cases)).map((row) => row.machineId)).toEqual([`${lagoon}-w01`])
+    expect(machineState(ws, ws.machines[washer])).toBe('available')
+    const told = Object.values(ws.notifications).filter((item) => item.role === 'customer')
+    expect(told.map((item) => item.title)).toContain('Washer 05 report · Fixed')
+    expect(Object.keys(ws.reports)).toHaveLength(3)
+  })
+
+  it('starts again from one when someone reports the same thing afterwards', () => {
+    let ws = createSeed()
+    for (const name of ['mira', 'wei', 'siti']) reportAs(ws, name, report([washer], 'Won’t start'))
+    ws = run(ws, report([washer], 'Won’t start'))
+    const before = Object.values(ws.cases).at(-1)!
+    expect(before.priority).toBe('high')
+    ws = run(ws, { type: 'close-reports', caseId: before.id })
+
+    // The same person, words and minute as before.
+    ws = run(ws, report([washer], 'Won’t start'))
+    const after = Object.values(ws.cases).at(-1)!
+    expect(after.id).not.toBe(before.id)
+    expect(after).toMatchObject({ status: 'open', priority: 'normal' })
+    expect(reportersOf(ws, after)).toHaveLength(1)
+    expect(attentionRows(ws, Object.values(ws.cases))[0]).toMatchObject({ machineId: washer, people: 1 })
+    expect(ws.cases[before.id].status).toBe('closed')
+    expect(reportersOf(ws, ws.cases[before.id])).toHaveLength(4)
+  })
+
+  it('puts a machine that reported its own fault back in use, and closes places too', () => {
+    let ws = run(createSeed(), { type: 'close-reports', caseId: 'M-001' })
+    expect(machineState(ws, ws.machines[`${lagoon}-w04`])).toBe('available')
+    ws = run(ws, report([], 'Charged twice', { place: 'payment' }))
+    const { caseId } = Object.values(ws.reports).at(-1)!
+    expect(applyCommand(ws, { type: 'take-out-of-service', caseId }, 'owner-01').result.ok).toBe(false)
+    ws = run(ws, { type: 'close-reports', caseId })
+    expect(ws.cases[caseId].status).toBe('closed')
+    expect(applyCommand(ws, { type: 'close-reports', caseId }, 'owner-01').result.ok).toBe(false)
+  })
+
+  it('opens saves with technicians and repair steps', async () => {
+    const { decodeTeamWorkspace } = await import('../src/store')
+    let ws = createSeed()
+    reportAs(ws, 'mira', report([washer], 'Won’t start'))
+    reportAs(ws, 'wei', report([washer], noise))
+    ws = run(ws, report([`${lagoon}-d01`], 'Dryer not hot enough'))
+    const [first, second, third] = Object.values(ws.cases).slice(-3)
+    const at = ws.now
+    Object.assign(first, {
+      status: 'progress',
+      assignee: 'Aina',
+      restrictedSince: at,
+      timeline: [
+        ...first.timeline,
+        { at, label: 'Repair assigned', note: 'Aina comes on Friday.', publicNote: 'Staff are arranging a repair.' },
+        { at, label: 'Maintenance restriction applied', note: 'Latch', publicNote: 'Out of service.' },
+      ],
+    })
+    Object.assign(second, { status: 'duplicate', assignee: '', linkedCaseId: first.id })
+    Object.assign(third, {
+      status: 'resolved',
+      assignee: 'Aina',
+      closedAt: at,
+      timeline: [...third.timeline, { at, label: 'Verification passed · resolved', note: 'Ran twice.' }],
+    })
+    const opened = decodeTeamWorkspace(ws)!
+    expect(opened.cases[first.id]).toMatchObject({ status: 'open', restrictedSince: at })
+    expect(opened.cases[first.id].timeline.map((event) => event.label)).toEqual(['Report received', 'Taken out of service'])
+    expect(opened.cases[second.id].status).toBe('closed')
+    expect(reportersOf(opened, opened.cases[first.id])).toHaveLength(2)
+    expect(opened.cases[third.id].status).toBe('closed')
+    expect(opened.cases[third.id].timeline.at(-1)).toMatchObject({ label: 'Closed' })
+    expect(JSON.stringify(opened)).not.toMatch(/Aina|assignee|linkedCaseId/)
+    expect(decodeTeamWorkspace(opened)).toEqual(opened)
+    const closed = run(opened, { type: 'close-reports', caseId: first.id })
+    expect(machineState(closed, closed.machines[washer])).toBe('available')
+  })
+})
+
 describe('machine check', () => {
   it('needs every machine marked, a real date and the right owner', () => {
     const ws = createSeed()
@@ -106,7 +196,7 @@ describe('machine check', () => {
     expect(ok({ ...full, results: [{ ...first, ok: false }, ...rest] })).toBe(false)
   })
 
-  it('starts repairs for problems, closes ones that work and tells the customer', () => {
+  it('keeps problems open, closes ones that work and tells the customer', () => {
     let ws = run(createSeed(), report([washer], 'Won’t start'))
     ws = run(ws, report([`${lagoon}-d01`], 'Dryer not hot enough'))
     const [broken, fine] = Object.values(ws.reports)
@@ -117,22 +207,22 @@ describe('machine check', () => {
         { machineId: `${lagoon}-d01`, closeReports: true },
       ]),
     )
-    expect(ws.cases[broken.caseId].status).toBe('progress')
+    expect(ws.cases[broken.caseId].status).toBe('open')
     expect(machineState(ws, ws.machines[washer])).toBe('out-of-service')
-    expect(ws.cases[fine.caseId].status).toBe('unconfirmed')
+    expect(ws.cases[fine.caseId].status).toBe('closed')
     expect(Object.values(ws.notifications).filter((item) => item.role === 'customer')).toHaveLength(2)
     expect(checkStatus(ws, lagoon).state).toBe('today')
     expect(machineCheck(ws, ws.machines[washer])?.result.ok).toBe(false)
 
     ws = run(ws, check(ws, [{ machineId: washer, closeReports: true }]))
-    expect(ws.cases[broken.caseId].status).toBe('resolved')
+    expect(ws.cases[broken.caseId].status).toBe('closed')
     expect(machineState(ws, ws.machines[washer])).toBe('available')
   })
 
   it('leaves reports open unless they are closed on purpose, and goes out of date', () => {
     let ws = run(createSeed(), report([washer], 'Won’t start'))
     ws = run(ws, check(ws))
-    expect(Object.values(ws.cases).at(-1)!.status).toBe('pending')
+    expect(Object.values(ws.cases).at(-1)!.status).toBe('open')
     const later = { ...ws, now: ws.now + 7 * 1440 * MINUTE }
     expect(checkStatus(later, lagoon).state).toBe('due')
     expect(checkedWhen(later.now, checkStatus(later, lagoon).last!.date)).toBe('7 days ago')
@@ -154,9 +244,9 @@ describe('examples', () => {
     expect(ws.now).toBe(createSeed().now)
     expect(ws.notifications).toEqual({})
     expect(Object.values(ws.reports).filter(isMine)).toHaveLength(0)
-    expect(attentionRows(ws, Object.values(ws.cases))[0]).toMatchObject({ machineId: `${lagoon}-d02`, people: 5 })
+    expect(attentionRows(ws, Object.values(ws.cases))[0]).toMatchObject({ machineId: `${lagoon}-d02`, people: 7 })
     expect(Object.values(ws.reports).every((item) => item.createdAt <= ws.now)).toBe(true)
-    expect(ws.cases['M-001'].status).toBe('progress')
+    expect(ws.cases['M-001'].status).toBe('open')
   })
 
   it('are added once to a save from before machine checks', async () => {

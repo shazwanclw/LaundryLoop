@@ -75,7 +75,7 @@ export function CheckList({ ws, shops, limit }: { ws: Workspace; shops: Shop[]; 
 }
 
 export function OperatorChecks() {
-  const { ws, branches } = useOperator()
+  const { ws, branches, oneShop } = useOperator()
   const [all, setAll] = useKept('all', false)
   const past = branches
     .flatMap((shop) => checksAt(ws, shop.id))
@@ -84,10 +84,10 @@ export function OperatorChecks() {
     <div className="stack op-page">
       <PageHeader
         title="Machine check"
-        description={`Try every machine at the shop and mark how it is. Check each shop every ${CHECK_DAYS} days.`}
+        description={`Try every machine at the shop and mark how it is. Check ${oneShop ? 'your' : 'each'} shop every ${CHECK_DAYS} days.`}
       />
       <Panel className="op-panel">
-        <SectionHeading title="Your shops" />
+        <SectionHeading title={oneShop ? 'Your shop' : 'Your shops'} />
         <CheckList ws={ws} shops={branches} />
       </Panel>
       <Panel className="op-panel">
@@ -102,8 +102,14 @@ export function OperatorChecks() {
                       {problemsIn(check) ? <TriangleAlert size={19} /> : <Check size={20} strokeWidth={2.4} />}
                     </span>
                     <span>
-                      <strong>{ws.shops[check.shopId].name}</strong>
-                      <span>{resultText(check)}</span>
+                      {oneShop ? (
+                        <strong>{resultText(check)}</strong>
+                      ) : (
+                        <>
+                          <strong>{ws.shops[check.shopId].name}</strong>
+                          <span>{resultText(check)}</span>
+                        </>
+                      )}
                       <small>
                         {checkDate(check)}, by {check.by}
                       </small>
@@ -381,10 +387,10 @@ export function OperatorNewCheck() {
 
 export function OperatorCheckDetail() {
   const { checkId = '' } = useParams()
-  const { ws, ownerId } = useOperator()
+  const { ws, allBranches } = useOperator()
   const check = ws.checks[checkId] as MachineCheck | undefined
-  const shop = check && ws.shops[check.shopId]
-  if (!check || shop?.ownerId !== ownerId) return <OperatorEmpty back={CHECKS} title="Machine check unavailable" />
+  const shop = allBranches.find((item) => item.id === check?.shopId)
+  if (!check || !shop) return <OperatorEmpty back={CHECKS} title="Machine check unavailable" />
   const problems = check.results.filter((result) => !result.ok)
   const working = check.results.filter((result) => result.ok)
   const closed = working.flatMap((result) => result.closedCases ?? [])
@@ -419,7 +425,7 @@ export function OperatorCheckDetail() {
       </div>
       {problems.length > 0 && (
         <Panel className="op-panel">
-          <SectionHeading title="Needs repair" />
+          <SectionHeading title="Problems found" />
           <ul className="op-list">
             {problems.map((result) => (
               <li key={result.machineId}>

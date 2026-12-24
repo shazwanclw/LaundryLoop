@@ -1,5 +1,3 @@
-import { useRef, useState } from 'react'
-import { SlidersHorizontal } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { attentionRows, reportersOf, type AttentionRow } from '../../domain/reporters'
 import { issueKind, issueKinds, type IssueKind } from '../../domain/issues'
@@ -7,21 +5,20 @@ import { ageLabel, subjectLabel } from '../../domain/selectors'
 import type { MaintenanceCase, Workspace } from '../../domain/types'
 import { Select } from '../../Select'
 import { useWorkspace } from '../../store'
-import { Button, EmptyState, Field, Popup } from '../../ui'
-import { activeCase, caseHref, CaseBadge, inRepair, PriorityBadge, priorityRank, TableSearch, useFilters, useOperator } from './shared'
+import { Button, EmptyState, Field } from '../../ui'
+import { activeCase, caseHref, CaseBadge, FilterButton, PriorityBadge, priorityRank, TableSearch, useFilters, useOperator } from './shared'
 
 export const peopleText = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`
 
 const kindOrder = Object.keys(issueKinds) as IssueKind[]
 
-/** Where a row leads: its case when there is one, or all of its cases. */
-const rowHref = (row: AttentionRow) =>
-  row.cases.length === 1
-    ? caseHref(row.cases[0].id)
-    : `/operator/maintenance?status=open&branch=${row.shopId}&about=${encodeURIComponent(row.key)}`
+/** Where a row leads: its most reported problem, which also lists the others. */
+const rowHref = (ws: Workspace, row: AttentionRow) =>
+  caseHref([...row.cases].sort((a, b) => reportersOf(ws, b).length - reportersOf(ws, a).length)[0].id)
 
 /** Machines and places ranked by how many different people reported them, split by problem. */
 export function AttentionChart({ ws, cases, limit = 5 }: { ws: Workspace; cases: MaintenanceCase[]; limit?: number }) {
+  const { oneShop } = useOperator()
   const rows = attentionRows(ws, cases).slice(0, limit)
   if (!rows.length)
     return <p className="op-panel-empty">No open reports from customers right now.</p>
@@ -41,10 +38,10 @@ export function AttentionChart({ ws, cases, limit = 5 }: { ws: Workspace; cases:
       <ol>
         {rows.map((row) => (
           <li key={row.key}>
-            <Link to={rowHref(row)}>
+            <Link to={rowHref(ws, row)}>
               <span className="attention-name">
                 <strong>{row.label}</strong>
-                <small>{ws.shops[row.shopId].name}</small>
+                {!oneShop && <small>{ws.shops[row.shopId].name}</small>}
               </span>
               <span className="attention-people">{peopleText(row.people)}</span>
               <span className="attention-track" aria-hidden="true">
@@ -71,8 +68,6 @@ export function AttentionChart({ ws, cases, limit = 5 }: { ws: Workspace; cases:
 
 const stages = [
   { id: 'open', label: 'Open', has: activeCase },
-  { id: 'review', label: 'To check', has: (item: MaintenanceCase) => ['pending', 'investigating'].includes(item.status) },
-  { id: 'repair', label: 'In repair', has: inRepair },
   { id: 'closed', label: 'Closed', has: (item: MaintenanceCase) => !activeCase(item) },
 ] as const
 
@@ -80,96 +75,70 @@ type Sort = 'reported' | 'newest' | 'oldest' | 'priority'
 
 const about = (item: MaintenanceCase) => item.machineId ?? `${item.shopId}:${item.place}`
 
-/** One small button for the filters, with how many are on. */
 function ReportFilter({ count }: { count: number }) {
-  const { ws, allBranches, selectedBranch, cases } = useOperator()
+  const { ws, allBranches, oneShop, selectedBranch, cases } = useOperator()
   const setBranch = useWorkspace((state) => state.setBranch)
   const filters = useFilters()
-  const button = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState(false)
-  const on = ['about', 'issue'].filter((name) => filters.value(name)).length + Number(Boolean(selectedBranch))
+  const on = ['about', 'issue'].filter((name) => filters.value(name)).length + Number(Boolean(selectedBranch) && !oneShop)
   const subjects = [...new Map(cases.map((item) => [about(item), item])).values()].sort((a, b) =>
     subjectLabel(ws, a).localeCompare(subjectLabel(ws, b)),
   )
   const kinds = kindOrder.filter((kind) => cases.some((item) => issueKind(item.category) === kind))
   return (
-    <>
-      <button
-        type="button"
-        ref={button}
-        className="filter-button"
-        aria-label={on ? `Filter reports, ${on} on` : 'Filter reports'}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        data-on={on > 0 || undefined}
-        onClick={() => setOpen(true)}
-      >
-        <SlidersHorizontal size={19} aria-hidden="true" />
-        {on > 0 && <span aria-hidden="true">{on}</span>}
-      </button>
-      {open && (
-        <Popup title="Filter reports" anchor={button} onClose={() => setOpen(false)}>
-          <Field label="Shop">
-            <Select
-              value={selectedBranch?.id ?? ''}
-              onChange={(event) => {
-                setBranch(event.target.value)
-                filters.setAll({ branch: event.target.value, about: '' })
-              }}
-            >
-              <option value="">All my shops</option>
-              {allBranches.map((shop) => (
-                <option key={shop.id} value={shop.id}>
-                  {shop.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Machine or place">
-            <Select value={filters.value('about')} onChange={(event) => filters.set('about', event.target.value)}>
-              <option value="">All</option>
-              {subjects.map((item) => (
-                <option key={about(item)} value={about(item)}>
-                  {subjectLabel(ws, item)}
-                  {selectedBranch ? '' : ` · ${ws.shops[item.shopId].name}`}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Issue">
-            <Select value={filters.value('issue')} onChange={(event) => filters.set('issue', event.target.value)}>
-              <option value="">All issues</option>
-              {kinds.map((kind) => (
-                <option key={kind} value={kind}>
-                  {issueKinds[kind]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <p className="popup-count" role="status">
-            {count} shown
-          </p>
-          <div className="popup-actions">
-            <Button
-              onClick={() => {
-                setBranch('')
-                filters.setAll({ branch: '', about: '', issue: '' })
-              }}
-            >
-              Clear
-            </Button>
-            <Button variant="primary" onClick={() => setOpen(false)}>
-              OK
-            </Button>
-          </div>
-        </Popup>
+    <FilterButton
+      name="reports"
+      on={on}
+      count={count}
+      onClear={() => {
+        setBranch('')
+        filters.setAll({ branch: '', about: '', issue: '' })
+      }}
+    >
+      {!oneShop && (
+        <Field label="Shop">
+          <Select
+            value={selectedBranch?.id ?? ''}
+            onChange={(event) => {
+              setBranch(event.target.value)
+              filters.setAll({ branch: event.target.value, about: '' })
+            }}
+          >
+            <option value="">All my shops</option>
+            {allBranches.map((shop) => (
+              <option key={shop.id} value={shop.id}>
+                {shop.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
       )}
-    </>
+      <Field label="Machine or place">
+        <Select value={filters.value('about')} onChange={(event) => filters.set('about', event.target.value)}>
+          <option value="">All</option>
+          {subjects.map((item) => (
+            <option key={about(item)} value={about(item)}>
+              {subjectLabel(ws, item)}
+              {selectedBranch ? '' : ` · ${ws.shops[item.shopId].name}`}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Issue">
+        <Select value={filters.value('issue')} onChange={(event) => filters.set('issue', event.target.value)}>
+          <option value="">All issues</option>
+          {kinds.map((kind) => (
+            <option key={kind} value={kind}>
+              {issueKinds[kind]}
+            </option>
+          ))}
+        </Select>
+      </Field>
+    </FilterButton>
   )
 }
 
 export function ReportList() {
-  const { ws, cases } = useOperator()
+  const { ws, oneShop, cases } = useOperator()
   const filters = useFilters()
   const stage = stages.find((item) => item.id === filters.value('status', 'open')) ?? stages[0]
   const sort = filters.value('sort', 'reported') as Sort
@@ -177,7 +146,6 @@ export function ReportList() {
   const issue = filters.value('issue')
   const only = filters.value('about')
   const found = cases
-    .filter((item) => item.status !== 'duplicate')
     .map((item) => {
       const people = reportersOf(ws, item)
       const reports = people.flatMap((person) => person.reports)
@@ -218,12 +186,12 @@ export function ReportList() {
     )
   return (
     <section className="panel op-panel report-list" aria-label="All reports">
-      <div className="report-tools">
+      <div className="search-tools">
         <TableSearch
           label="Search reports"
           value={filters.value('q')}
           onChange={(value) => filters.set('q', value)}
-          placeholder="Machine, issue or shop"
+          placeholder={oneShop ? 'Machine or issue' : 'Machine, issue or shop'}
         />
         <ReportFilter count={shown.length} />
       </div>
@@ -253,7 +221,7 @@ export function ReportList() {
                 <span className="problem-title">
                   <strong>{subjectLabel(ws, item)}</strong>
                   <span>{item.category}</span>
-                  <small>{ws.shops[item.shopId].name}</small>
+                  {!oneShop && <small>{ws.shops[item.shopId].name}</small>}
                 </span>
                 <span className="problem-people" data-many={people > 1 || undefined}>
                   <b>{people || '–'}</b>

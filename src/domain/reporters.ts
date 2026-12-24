@@ -2,10 +2,10 @@ import { issueKind, type IssueKind } from './issues'
 import { CUSTOMER_ID, subjectLabel } from './selectors'
 import type { FaultReport, MaintenanceCase, Workspace } from './types'
 
-/** Every report about a case, newest first, including reports from cases staff linked to it. */
+/** Every report about a case, newest first. */
 export const reportsOf = (ws: Workspace, item: MaintenanceCase) =>
   Object.values(ws.reports)
-    .filter((report) => report.caseId === item.id || ws.cases[report.caseId]?.linkedCaseId === item.id)
+    .filter((report) => report.caseId === item.id)
     .sort((a, b) => b.createdAt - a.createdAt)
 
 const reporterOf = (report: FaultReport) => report.reporterId ?? CUSTOMER_ID
@@ -37,7 +37,7 @@ export interface AttentionRow {
 export function attentionRows(ws: Workspace, cases: MaintenanceCase[]): AttentionRow[] {
   const groups = new Map<string, MaintenanceCase[]>()
   for (const item of cases) {
-    if (['resolved', 'duplicate', 'unconfirmed'].includes(item.status)) continue
+    if (item.status === 'closed') continue
     const key = item.machineId ?? `${item.shopId}:${item.place}`
     groups.set(key, [...(groups.get(key) ?? []), item])
   }

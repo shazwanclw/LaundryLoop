@@ -42,14 +42,10 @@ export const counterStateLabels: Record<CounterState, string> = {
   cutoff: 'Intake closed',
 }
 export const caseStatusLabels: Record<CaseStatus, string> = {
-  pending: 'New',
-  investigating: 'Being checked',
-  progress: 'In repair',
-  verification: 'Being tested',
-  resolved: 'Fixed',
-  duplicate: 'Linked to existing case',
-  unconfirmed: 'Closed',
+  open: 'Open',
+  closed: 'Closed',
 }
+export const caseStatusTones = { open: 'amber', closed: 'green' } as const
 export const ticketStatusLabels: Record<TicketStatus, string> = {
   waiting: 'Waiting',
   called: 'Called',
@@ -72,6 +68,13 @@ const timeFormat = new Intl.DateTimeFormat('en-MY', {
   hour12: true,
   timeZone: MYT,
 })
+const secondsFormat = new Intl.DateTimeFormat('en-MY', {
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: true,
+  timeZone: MYT,
+})
 const dateFormat = new Intl.DateTimeFormat('en-MY', {
   day: 'numeric',
   month: 'short',
@@ -82,12 +85,22 @@ const dayFormat = new Intl.DateTimeFormat('en-MY', { weekday: 'short', timeZone:
 const rmFormat = new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' })
 
 export const fmtTime = (timestamp: number) => timeFormat.format(timestamp)
+export const fmtSeconds = (timestamp: number) => secondsFormat.format(timestamp)
 export const fmtDate = (timestamp: number) => dateFormat.format(timestamp)
 export const money = (amount: number) => rmFormat.format(amount)
 export const minutesLabel = (minutes: number) =>
   minutes < 60
     ? `${Math.round(minutes)} min`
     : `${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min`
+/** "8 min", or "7:42" while the clock runs and the seconds are worth showing. */
+export function timeLeft(ws: Workspace, until: number) {
+  const seconds = Math.max(0, Math.ceil((until - ws.now) / 1000))
+  if (ws.clockMode !== 'auto' && ws.now % MINUTE === 0) return minutesLabel(Math.ceil(seconds / 60))
+  const twoDigits = (value: number) => String(value).padStart(2, '0')
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor(seconds / 60) % 60
+  return `${hours ? `${hours}:${twoDigits(minutes)}` : minutes}:${twoDigits(seconds % 60)}`
+}
 export const shopHref = (shopId: string) => `/customer/laundromats/${shopId}`
 export const machineHref = (machine: Pick<Machine, 'id' | 'shopId'>) =>
   `${shopHref(machine.shopId)}/machines/${machine.id}`

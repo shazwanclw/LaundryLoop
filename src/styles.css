@@ -188,6 +188,9 @@ textarea { resize: vertical; }
 .scope-strip { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 10px clamp(18px,2.35vw,36px); border-bottom: 1px solid var(--line); background: white; }
 .scope-strip label { display: flex; gap: 7px; align-items: center; color: #4b5875; font-size: .82rem; font-weight: 700; min-width: 0; }
 .scope-strip .select { min-width: 0; min-height: 36px; padding-block: 6px; }
+.scope-shop { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: .92rem; }
+.scope-shop strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope-shop span { color: var(--muted); }
 .scope-strip svg { color: var(--brand-dark); }
 .mobile-wordmark, .mobile-nav { display: none; }
 .app-main { width: 100%; max-width: 1580px; margin-inline: auto; padding: 27px clamp(17px,2.35vw,36px) 30px; outline: none; flex: 1; }

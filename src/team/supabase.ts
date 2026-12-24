@@ -128,7 +128,6 @@ async function createWorkspace(supabase: SupabaseClient) {
   const state: Workspace = {
     ...(initial ?? startingWorkspace()),
     clockMode: 'presentation',
-    clockDriverId: undefined,
   }
   const { data, error } = await supabase.rpc('create_laundryloop_workspace', { initial_state: state })
   if (error || typeof data !== 'string') throw workspaceError(error ?? undefined)

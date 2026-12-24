@@ -1,15 +1,16 @@
 import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { Activity, Bell, CalendarClock, Clock3, Download, FlaskConical, Pause, Play, Radio, RotateCcw, ShieldCheck, Store, Timer, TriangleAlert, Upload, Users, WashingMachine, WifiOff } from 'lucide-react'
+import { Activity, Bell, Download, FlaskConical, Radio, ShieldCheck, Store, Timer, TriangleAlert, Upload, Users, WashingMachine, WifiOff } from 'lucide-react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { MINUTE } from '../domain/seed'
 import { ageLabel, counterStateLabels, FEED_FRESH_MINUTES, fmtDate, fmtTime, getQueueInfo, machineHref, machineState, shopHref, shopMachines } from '../domain/selectors'
 import type { Command, Incident, Integration, IntegrationKind, Machine, MachineType, Shop, Workspace } from '../domain/types'
-import { canRunAutomaticClock, useWorkspace } from '../store'
+import { useWorkspace } from '../store'
 import { localDemo } from '../team/mode'
 import { Select } from '../Select'
 import { ActionLink, Badge, Button, Dialog, EmptyState, Field, MachineBadge, PageHeader, Panel, SectionHeading, ScrollRegion } from '../ui'
 import { useKept } from '../visits'
+import { DemoPanel } from './DemoPanel'
 import './admin.css'
 
 const sourceKinds: IntegrationKind[] = ['Vendor API', 'QR controller', 'IoT retrofit']
@@ -132,9 +133,8 @@ function FeedDetails({ shop, onClose }: { shop: Shop; onClose: () => void }) {
       {check && <div className="admin-feedback" data-ok={check.passed} role="status">{check.text}</div>}
       <div className="row wrap">
         <Button variant="secondary" onClick={test}><FlaskConical size={17} /> Test feed</Button>
-        <Button variant={feed?.connected ? 'danger' : 'primary'} disabled={ws.clockMode !== 'presentation'} onClick={changeConnection}>{feed?.connected ? 'Disconnect feed' : 'Restore feed'}</Button>
+        <Button variant={feed?.connected ? 'danger' : 'primary'} onClick={changeConnection}>{feed?.connected ? 'Disconnect feed' : 'Restore feed'}</Button>
       </div>
-      {ws.clockMode !== 'presentation' && <p className="muted">Switch to Manual mode in System Controls to change a feed state.</p>}
     </div>
   </Dialog>
 }
@@ -200,7 +200,7 @@ export function AdminAlerts() {
           <td>{shopMachines(ws, incident.shopId).length}</td><td>{fmtDate(incident.startedAt)} · {fmtTime(incident.startedAt)}</td><td><IncidentBadge incident={incident} /></td>
           <td><div className="admin-actions-inline">
             {incident.resolvedAt === undefined && incident.acknowledgedAt === undefined && <Button variant="secondary" onClick={() => run({ type: 'acknowledge-incident', id: incident.id }, 'Incident acknowledged.')}>Acknowledge</Button>}
-            {incident.resolvedAt === undefined && <Button variant="ghost" disabled={ws.clockMode !== 'presentation'} onClick={() => run({ type: 'set-integration', shopId: incident.shopId, connected: true }, 'Feed restored and incident resolved.')}>Retry connection</Button>}
+            {incident.resolvedAt === undefined && <Button variant="ghost" onClick={() => run({ type: 'set-integration', shopId: incident.shopId, connected: true }, 'Feed restored and incident resolved.')}>Retry connection</Button>}
             {incident.resolvedAt !== undefined && <span>Restored {fmtTime(incident.resolvedAt)}</span>}
           </div></td>
         </tr>)}</tbody>
@@ -318,18 +318,9 @@ export function AdminDirectory() {
 
 export function AdminUsers() {
   const ws = useWorkspace((state) => state.ws)
-  const ownerId = useWorkspace((state) => state.ownerId)
-  const setOwner = useWorkspace((state) => state.setOwner)
   const owners = Object.values(ws.owners)
   return <div className="stack admin-page">
     <PageHeader title="Owners" description="See each owner and the branches assigned to them." />
-    <Panel>
-      <SectionHeading title="Operator view" description="Choose whose branches the operator view shows." />
-      <div className="admin-role-select">
-        <Field label="Active owner"><Select value={ownerId} onChange={(event) => setOwner(event.currentTarget.value)}>{owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</Select></Field>
-        <ActionLink to="/operator/overview" variant="secondary">Open operator view</ActionLink>
-      </div>
-    </Panel>
     <Panel>
       <SectionHeading title="Owner directory" />
       <ScrollRegion label="Owner directory"><table className="table admin-table"><thead><tr><th scope="col">Owner</th><th scope="col">Owner ID</th><th scope="col">Owned branches</th></tr></thead>
@@ -351,16 +342,14 @@ export function AdminControls() {
   const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
   const flash = useWorkspace((state) => state.flash)
-  const reset = useWorkspace((state) => state.reset)
   const exportSnapshot = useWorkspace((state) => state.exportSnapshot)
   const importSnapshot = useWorkspace((state) => state.importSnapshot)
   const storageStatus = useWorkspace((state) => state.storageStatus)
   const [params] = useSearchParams()
   const [shopId, setShopId] = useKept('shop', params.get('shop') ?? 'loop-lagoon')
   const [machineId, setMachineId] = useKept('machine', params.get('machine') ?? 'loop-lagoon-w02')
-  const [advance, setAdvance] = useState(5)
   const [cycleMinutes, setCycleMinutes] = useState(18)
-  const [confirm, setConfirm] = useState<'reset' | 'import' | null>(null)
+  const [confirm, setConfirm] = useState(false)
   const [importText, setImportText] = useState('')
   const shops = Object.values(ws.shops)
   const shop = ws.shops[shopId] ?? shops[0]
@@ -369,7 +358,6 @@ export function AdminControls() {
   const state = machine ? machineState(ws, machine) : 'unknown'
   const feed = shop ? ws.integrations[shop.id] : undefined
   const queue = shop?.counter ? getQueueInfo(ws, shop) : null
-  const canSimulate = ws.clockMode === 'presentation'
 
   function execute(command: Command, message: string) {
     const result = dispatch(command)
@@ -395,7 +383,7 @@ export function AdminControls() {
     }
     try {
       setImportText(await file.text())
-      setConfirm('import')
+      setConfirm(true)
     } catch {
       flash('The selected file could not be read.', 'error')
     }
@@ -407,47 +395,14 @@ export function AdminControls() {
       flash(result.error, 'error')
       return
     }
-    setConfirm(null)
+    setConfirm(false)
     setImportText('')
     flash('Workspace imported.', 'success')
   }
 
-  function resetWorkspace() {
-    const result = reset()
-    if (!result.ok) {
-      flash(result.error, 'error')
-      return
-    }
-    setConfirm(null)
-    setShopId('loop-lagoon')
-    setMachineId('loop-lagoon-w02')
-    flash('Original records restored.')
-  }
-
   return <div className="stack admin-page">
-    <PageHeader title="System controls" description="Manage the system clock, machine events, branch feeds and backups." />
-    <Panel className="admin-clock-panel">
-      <div className="admin-clock-main">
-        <div className="admin-clock-heading"><span className="admin-clock-icon"><Clock3 size={25} aria-hidden="true" /></span><span>System clock</span></div>
-        <strong>{fmtTime(ws.now)}</strong>
-        <span>{fmtDate(ws.now)} · Malaysia time</span>
-        <div className="admin-clock-mode">
-          <Button variant="secondary" aria-pressed={canSimulate} onClick={() => execute({ type: 'set-clock-mode', mode: 'presentation' }, 'Manual mode is on.')}><Pause size={15} /> Manual</Button>
-          <Button variant="secondary" aria-pressed={!canSimulate} onClick={() => execute({ type: 'set-clock-mode', mode: 'auto' }, 'Automatic mode is on.')}><Play size={15} /> Automatic</Button>
-        </div>
-        {!localDemo && !canSimulate && <small>{canRunAutomaticClock(ws) ? 'This tab is running the clock.' : 'Select Automatic to run the clock from this tab.'}</small>}
-      </div>
-      <div className="admin-clock-actions">
-        <SectionHeading title="Adjust the time" description="Choose a preset or move the clock forward. Anything due by then happens." />
-        <div className="row wrap">
-          <Button variant="secondary" onClick={() => execute({ type: 'set-demo-time', preset: 'office' }, 'Clock set to office hours.')}><CalendarClock size={16} /> Office hours</Button>
-          <Button variant="secondary" onClick={() => execute({ type: 'set-demo-time', preset: 'after' }, 'Clock set to after hours.')}><CalendarClock size={16} /> After hours</Button>
-        </div>
-        <form className="admin-time-form" onSubmit={(event) => { event.preventDefault(); execute({ type: 'advance-time', minutes: advance }, 'Clock moved forward.') }}>
-          <Field label="Minutes to advance"><input type="number" required min="1" max="1440" value={advance || ''} onChange={(event) => setAdvance(Number(event.currentTarget.value))} /></Field><Button variant="primary" type="submit">Advance time</Button>
-        </form>
-      </div>
-    </Panel>
+    <PageHeader title="System controls" description="Start or reset the demo, send machine events and manage branch feeds and backups." />
+    <DemoPanel />
     <div className="admin-two-up">
       <Panel>
         <SectionHeading title="Machine telemetry" description="Send an update for one machine." />
@@ -459,27 +414,26 @@ export function AdminControls() {
           <div className="admin-selected-machine"><div><strong>{machine.label}</strong><span>{machine.id}</span></div><MachineBadge state={state} /><ActionLink to={machineHref(machine)} variant="ghost">View machine</ActionLink></div>
           <div className="admin-time-form">
             <Field label="Cycle length (min)"><input type="number" min="1" max="180" value={cycleMinutes || ''} onChange={(event) => setCycleMinutes(Number(event.currentTarget.value))} /></Field>
-            <Button variant="primary" disabled={!canSimulate || state !== 'available' || cycleMinutes < 1 || cycleMinutes > 180} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'start', durationMinutes: cycleMinutes }, 'Cycle started.')}>Start cycle</Button>
+            <Button variant="primary" disabled={state !== 'available' || cycleMinutes < 1 || cycleMinutes > 180} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'start', durationMinutes: cycleMinutes }, 'Cycle started.')}>Start cycle</Button>
           </div>
           <div className="row wrap admin-form-actions">
-            <Button variant="secondary" disabled={!canSimulate || !feed?.connected || machine.state !== 'running'} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'finish' }, 'Cycle completion event sent.')}>Finish cycle</Button>
-            <Button variant="secondary" disabled={!canSimulate || !feed?.connected || !['completed', 'unconfirmed', 'fault'].includes(machine.state)} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'ready' }, 'Machine readiness confirmed.')}>Confirm machine ready</Button>
-            <Button variant="danger" disabled={!canSimulate || !feed?.connected || machine.state === 'fault'} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'fault' }, 'Verified fault event sent.')}>Report verified fault</Button>
+            <Button variant="secondary" disabled={!feed?.connected || machine.state !== 'running'} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'finish' }, 'Cycle completion event sent.')}>Finish cycle</Button>
+            <Button variant="secondary" disabled={!feed?.connected || !['completed', 'unconfirmed', 'fault'].includes(machine.state)} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'ready' }, 'Machine readiness confirmed.')}>Confirm machine ready</Button>
+            <Button variant="danger" disabled={!feed?.connected || machine.state === 'fault'} onClick={() => execute({ type: 'simulate-machine', machineId: machine.id, action: 'fault' }, 'Verified fault event sent.')}>Report verified fault</Button>
           </div>
-          {!canSimulate && <p className="muted admin-mode-hint">Select Manual to send machine events.</p>}
         </> : <p className="muted">Select a branch with machines to send an event.</p>}
       </Panel>
       <div className="stack">
         <Panel>
           <SectionHeading title="Branch feed" description={shop?.name ?? 'Select a branch'} action={<FeedBadge integration={feed} now={ws.now} />} />
-          <p className="muted">A disconnected feed changes affected machine statuses to Unknown. Active maintenance restrictions take priority.</p>
-          {shop && feed && <Button variant={feed.connected ? 'danger' : 'primary'} disabled={!canSimulate} onClick={() => execute({ type: 'set-integration', shopId: shop.id, connected: !feed.connected }, feed.connected ? 'Feed disconnected.' : 'Feed restored.')}>{feed.connected ? 'Disconnect feed' : 'Restore feed'}</Button>}
+          <p className="muted">A disconnected feed changes affected machine statuses to Unknown. Machines that are out of service stay out of service.</p>
+          {shop && feed && <Button variant={feed.connected ? 'danger' : 'primary'} onClick={() => execute({ type: 'set-integration', shopId: shop.id, connected: !feed.connected }, feed.connected ? 'Feed disconnected.' : 'Feed restored.')}>{feed.connected ? 'Disconnect feed' : 'Restore feed'}</Button>}
         </Panel>
         <Panel>
           <SectionHeading title="Staffed counter" description={shop?.name ?? 'Select a branch'} action={queue ? <Badge tone={queue.status === 'open' ? 'green' : 'amber'}>{counterStateLabels[queue.status]}</Badge> : undefined} />
           {queue && shop ? <>
             <p className="muted">{queue.waiting} waiting · {queue.active - queue.waiting} at the counter</p>
-            <Button variant="secondary" disabled={!canSimulate || queue.status !== 'open'} onClick={() => execute({ type: 'add-queue-guest', shopId: shop.id }, 'Walk-in ticket added to the queue.')}>Add walk-in ticket</Button>
+            <Button variant="secondary" disabled={queue.status !== 'open'} onClick={() => execute({ type: 'add-queue-guest', shopId: shop.id }, 'Walk-in ticket added to the queue.')}>Add walk-in ticket</Button>
           </> : <p className="muted">Choose a branch with a staffed counter to add a walk-in ticket.</p>}
         </Panel>
       </div>
@@ -489,18 +443,16 @@ export function AdminControls() {
       <div className="admin-shortcuts">{shortcuts.map(({ label, href, icon: Icon }) => <ActionLink key={href} to={href} variant="secondary"><Icon size={17} />{label}</ActionLink>)}</div>
     </Panel>
     <Panel>
-      <SectionHeading title="Backup and restore" description="Export a backup, import one or go back to the original records." action={localDemo ? <Badge tone={storageStatus === 'saved' ? 'green' : 'amber'}>{storageStatus === 'saved' ? 'Saved in this browser' : 'In memory only'}</Badge> : undefined} />
+      <SectionHeading title="Backup and restore" description="Export a backup or import one." action={localDemo ? <Badge tone={storageStatus === 'saved' ? 'green' : 'amber'}>{storageStatus === 'saved' ? 'Saved in this browser' : 'In memory only'}</Badge> : undefined} />
       <div className="row wrap admin-form-actions">
         <Button variant="secondary" onClick={exportWorkspace}><Download size={16} /> Export workspace</Button>
         <label className="admin-file-button"><Upload size={16} /> Import workspace<input type="file" accept="application/json,.json" onChange={readImport} /></label>
-        <Button variant="danger" onClick={() => setConfirm('reset')}><RotateCcw size={16} /> Reset workspace</Button>
       </div>
     </Panel>
-    {confirm && <Dialog title={confirm === 'reset' ? 'Reset this workspace?' : 'Import this workspace?'} description={confirm === 'reset' ? 'This replaces everything saved with the original records.' : 'This replaces everything saved with the records from your file.'} onClose={() => { setConfirm(null); setImportText('') }}>
+    {confirm && <Dialog title="Import this workspace?" description="This replaces everything saved with the records from your file." onClose={() => { setConfirm(false); setImportText('') }}>
       <div className="row wrap admin-form-actions">
-        <Button variant="secondary" onClick={() => { setConfirm(null); setImportText('') }}>Cancel</Button>
-        {confirm === 'reset' ? <Button variant="danger" onClick={resetWorkspace}>Reset workspace</Button>
-          : <Button onClick={restoreWorkspace}>Import and replace workspace</Button>}
+        <Button variant="secondary" onClick={() => { setConfirm(false); setImportText('') }}>Cancel</Button>
+        <Button onClick={restoreWorkspace}>Import and replace workspace</Button>
       </div>
     </Dialog>}
   </div>

@@ -4,8 +4,9 @@ import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { analyticsDate, analyticsDayStart, buildUsageAnalytics, earliestHistoryDate, hourLabel } from '../domain/analytics'
 import type { UsageAnalytics } from '../domain/analytics'
-import { fmtDate, minutesLabel, ownedShops } from '../domain/selectors'
+import { fmtDate, minutesLabel } from '../domain/selectors'
 import type { MachineType } from '../domain/types'
+import { businessShops, useAccount } from '../account'
 import { useWorkspace } from '../store'
 import { Select } from '../Select'
 import { ActionLink, Badge, Button, EmptyState, Field, PageHeader, Panel, SectionHeading, ScrollRegion } from '../ui'
@@ -149,8 +150,9 @@ export function OperatorAnalytics() {
   const from = range === 'custom' ? custom.from : analyticsDate(ws.now - (range === 'today' ? 0 : (Number(range) - 1) * day))
   const to = range === 'custom' ? custom.to : today
   const dateError = range === 'custom' && (!from || !to || from < earliestHistoryDate || from > to || to > today)
-  const branches = useMemo(() => ownedShops(ws, ownerId), [ws, ownerId])
-  const branch = branches.find((option) => option.id === branchId)
+  const account = useAccount((state) => state.account)
+  const branches = useMemo(() => businessShops(ws, ownerId, account), [ws, ownerId, account])
+  const branch = branches.length === 1 ? branches[0] : branches.find((option) => option.id === branchId)
   const shopIds = useMemo(() => branch ? [branch.id] : branches.map((option) => option.id), [branch, branches])
   const machines = Object.values(ws.machines).filter((machine) => shopIds.includes(machine.shopId) && (machineType === 'all' || machine.type === machineType))
   const machineId = machines.some((machine) => machine.id === selectedMachine) ? selectedMachine : ''
@@ -164,23 +166,23 @@ export function OperatorAnalytics() {
     { label: 'Completed cycles', value: usage.summary.cycles.toLocaleString('en-MY'), icon: WashingMachine, caption: 'Across selected machines' },
     { label: 'Utilization', value: percentage(usage.summary.utilization), icon: Activity, caption: 'Running ÷ monitored time' },
     { label: 'Peak hour', value: hour?.label ?? 'N/A', icon: CalendarClock, caption: hour ? `${hour.utilization}% average utilization (MYT)` : 'Requires observed activity' },
-    { label: 'Maintenance downtime', value: duration(usage.summary.downtimeMinutes), icon: Wrench, caption: 'During scheduled hours' },
+    { label: 'Time out of service', value: duration(usage.summary.downtimeMinutes), icon: Wrench, caption: 'During scheduled hours' },
     { label: 'Customer fault reports', value: String(usage.faultReports), icon: CircleAlert, caption: 'Submitted in the period' },
-    { label: 'Mean time to resolve', value: usage.meanResolutionMinutes === null ? 'N/A' : duration(usage.meanResolutionMinutes), icon: Clock3, caption: 'For cases resolved in the period' },
+    { label: 'Average time to close', value: usage.meanCloseMinutes === null ? 'N/A' : duration(usage.meanCloseMinutes), icon: Clock3, caption: 'For reports closed in the period' },
   ]
 
   return <div className="stack analytics-page">
-    <PageHeader title="Usage analytics" description="Find patterns in machine demand and choose when to schedule maintenance." actions={
+    <PageHeader title="Usage analytics" description="Find patterns in machine demand and find quieter hours for a machine check." actions={
       <Button variant="secondary" disabled={Boolean(dateError) || !usage.byDay.length} onClick={() => downloadAnalytics(usage, from, to)}><Download size={17} /> Export CSV</Button>
     } />
     <Panel className="analytics-filters">
       <div className="analytics-filter-grid">
-        <Field label="Analytics branch">
+        {branches.length > 1 && <Field label="Analytics branch">
           <Select value={branch?.id ?? ''} onChange={(event) => setBranch(event.currentTarget.value)}>
             <option value="">All owned branches</option>
             {branches.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
           </Select>
-        </Field>
+        </Field>}
         <Field label="Date range">
           <Select value={range} onChange={(event) => setRange(event.currentTarget.value as DateRange)}>
             <option value="today">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="custom">Custom range</option>
@@ -231,20 +233,20 @@ export function OperatorAnalytics() {
           </div> : <p className="muted">No monitored machine time for these filters.</p>}
         </Panel>
         <Panel>
-          <SectionHeading title="Downtime and maintenance" description="Review the cases behind reported downtime." action={<ActionLink variant="ghost" to={`/operator/maintenance${machineId ? `?machine=${encodeURIComponent(machineId)}` : ''}`}>Maintenance inbox</ActionLink>} />
-          {downtime.length > 0 ? <ScrollRegion label="Downtime and maintenance"><table className="table">
-            <thead><tr><th scope="col">Case</th><th scope="col">Machine</th><th scope="col">Restriction in period</th></tr></thead>
+          <SectionHeading title="Machines out of service" description="How long each one was unavailable." action={<ActionLink variant="ghost" to={`/operator/maintenance${machineId ? `?machine=${encodeURIComponent(machineId)}` : ''}`}>All reports</ActionLink>} />
+          {downtime.length > 0 ? <ScrollRegion label="Machines out of service"><table className="table">
+            <thead><tr><th scope="col">Report</th><th scope="col">Machine</th><th scope="col">Out of service</th></tr></thead>
             <tbody>{downtime.map((record) => {
               const start = record.restrictedSince ?? (record.closedAt ?? ws.now) - record.downtimeMinutes * 60_000
               const restricted = Math.max(0, Math.min(record.closedAt ?? ws.now, analyticsDayStart(to) + day) - Math.max(start, analyticsDayStart(from)))
               return <tr key={record.id}><th scope="row"><Link to={`/operator/maintenance/${record.id}`}>{record.id}</Link><small className="analytics-table-detail">{record.category}</small></th><td>{ws.machines[record.machineId ?? '']?.label ?? record.machineId}</td><td>{duration(restricted / 60_000)}</td></tr>
             })}</tbody>
-          </table></ScrollRegion> : <p className="muted">No recorded maintenance restrictions match these filters.</p>}
+          </table></ScrollRegion> : <p className="muted">No machine was out of service for these filters.</p>}
         </Panel>
       </div>
       <details className="analytics-definition">
         <summary>How these metrics are calculated</summary>
-        <p>Utilization divides running minutes by monitored minutes during self-service hours. Coverage divides monitored minutes by scheduled minutes. Downtime comes from documented maintenance restrictions during scheduled hours. Mean time to resolve uses cases resolved in the selected period.</p>
+        <p>Utilization divides running minutes by monitored minutes during self-service hours. Coverage divides monitored minutes by scheduled minutes. Time out of service counts scheduled hours only. Average time to close uses reports closed in the selected period.</p>
       </details>
     </>}
   </div>

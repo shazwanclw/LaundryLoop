@@ -2,14 +2,24 @@ import { reportersOf } from './reporters'
 import { issueKind, reportPlaces, sameProblem } from './issues'
 import { accepted, nextId, notify, rejected } from './mutations'
 import { MINUTE } from './seed'
-import { caseStatusLabels, CUSTOMER_ID, isMine, subjectLabel } from './selectors'
+import { CUSTOMER_ID, isMine, subjectLabel } from './selectors'
+import { recordMachine } from './simulation'
 import type { Command, MaintenanceCase, PlaceId, Priority, Result, Workspace } from './types'
 
 /** The most machines one report can cover. */
 export const MAX_REPORTED = 5
 
-export const isClosedCase = (item: MaintenanceCase) =>
-  ['resolved', 'duplicate', 'unconfirmed'].includes(item.status)
+export const isClosedCase = (item: MaintenanceCase) => item.status === 'closed'
+
+/** Every open case about the same machine, or about the same place in the shop. */
+export const openCasesAbout = (ws: Workspace, about: { shopId: string; machineId?: string; place?: PlaceId }) =>
+  Object.values(ws.cases).filter(
+    (item) =>
+      !isClosedCase(item) &&
+      item.shopId === about.shopId &&
+      item.machineId === about.machineId &&
+      item.place === about.place,
+  )
 
 /** The first report or a machine event opens a case. Later reports of the same problem join it. */
 export function createCase(
@@ -29,9 +39,8 @@ export function createCase(
     shopId: about.shopId,
     ...(about.place ? { place: about.place } : { machineId: about.machineId }),
     ...details,
-    status: details.source === 'Telemetry' ? 'progress' : 'pending',
+    status: 'open',
     priority: urgent ? 'urgent' : (details.priority ?? 'normal'),
-    assignee: '',
     createdAt: ws.now,
     downtimeMinutes: 0,
     restrictedSince: details.source === 'Telemetry' ? ws.now : undefined,
@@ -67,26 +76,24 @@ export const openCaseFor = (
   about: { shopId: string; machineId?: string; place?: PlaceId },
   category: string,
 ) =>
-  Object.values(ws.cases).find(
-    (item) =>
-      !isClosedCase(item) &&
-      item.shopId === about.shopId &&
-      item.machineId === about.machineId &&
-      item.place === about.place &&
-      sameProblem(item.category, category),
-  )
+  openCasesAbout(ws, about).find((item) => sameProblem(item.category, category))
 
 /** Adds to the case history and tells the customer when their report is part of it. */
-export function record(ws: Workspace, item: MaintenanceCase, label: string, publicNote: string, note?: string) {
+export function record(
+  ws: Workspace,
+  item: MaintenanceCase,
+  label: string,
+  { news, publicNote, note }: { news: string; publicNote: string; note?: string },
+) {
   item.timeline.push({ at: ws.now, label, note, publicNote })
   for (const report of Object.values(ws.reports)) {
-    if (!isMine(report) || (report.caseId !== item.id && ws.cases[report.caseId]?.linkedCaseId !== item.id)) continue
+    if (!isMine(report) || report.caseId !== item.id) continue
     notify(ws, {
       id: `report:${report.id}:${item.id}:${item.timeline.length}`,
       role: 'customer',
       shopId: item.shopId,
       category: 'maintenance',
-      title: `${subjectLabel(ws, item)} report · ${caseStatusLabels[item.status]}`,
+      title: `${subjectLabel(ws, item)} report · ${news}`,
       body: publicNote,
       href: `/customer/reports/${report.id}`,
     })
@@ -151,6 +158,8 @@ export function addReport(
         item.reporterId === reporter.id &&
         item.category === category &&
         item.description === description &&
+        // Once it is closed, the same words are a new report.
+        !isClosedCase(ws.cases[item.caseId]) &&
         ws.now - item.createdAt < 2 * MINUTE,
     )
     if (twice) return twice.id
@@ -195,96 +204,46 @@ function moreReporters(ws: Workspace, item: MaintenanceCase, people: number) {
     })
 }
 
+/** Closes cases together, tells the people who reported them and puts the machine back in use. */
+export function closeCases(
+  ws: Workspace,
+  cases: MaintenanceCase[],
+  label: string,
+  update: { news: string; publicNote: string },
+) {
+  for (const item of cases) {
+    item.status = 'closed'
+    item.closedAt = ws.now
+    release(ws, item)
+    record(ws, item, label, update)
+    const machine = ws.machines[item.machineId ?? '']
+    if (machine?.state === 'fault') recordMachine(ws, machine, 'ready', 'Back in service', ws.now)
+  }
+}
+
 export function updateCase(
   ws: Workspace,
-  command: Extract<Command, { type: 'case-action' }>,
+  command: Extract<Command, { type: 'close-reports' | 'take-out-of-service' }>,
   ownerId: string,
 ): Result {
   const item = ws.cases[command.caseId]
   if (!item || ws.shops[item.shopId]?.ownerId !== ownerId)
-    return rejected('This case is outside your selected owner’s branches.')
-  if (isClosedCase(item)) return rejected('This case has already been closed.')
-  const note = command.note?.trim()
-  if (note && note.length > 1200) return rejected('Keep your note under 1,200 characters.')
-  let label: string
-  let publicNote: string
-  switch (command.action) {
-    case 'investigate':
-      if (item.status !== 'pending') return rejected('Staff are already working on this case.')
-      item.status = 'investigating'
-      label = 'Investigation started'
-      publicNote = 'Staff are looking into it.'
-      break
-    case 'confirm':
-      if (item.status !== 'investigating')
-        return rejected('Start an investigation before assigning a repair.')
-      item.status = 'progress'
-      item.assignee = command.assignee?.trim() || 'Technical team'
-      item.priority = command.priority ?? item.priority
-      label = 'Repair assigned'
-      publicNote = 'Staff are arranging a repair.'
-      break
-    case 'restrict':
-      if (!note) return rejected('Record why you are placing the machine out of service.')
-      if (!item.machineId) return rejected('Only a machine can be taken out of service.')
-      if (item.restrictedSince !== undefined) return rejected('This case already restricts the machine.')
-      item.restrictedSince = ws.now
-      label = 'Maintenance restriction applied'
-      publicNote = 'The branch has marked this machine out of service.'
-      break
-    case 'repair':
-      if (item.status !== 'progress' || !note)
-        return rejected('Add repair notes before sending this case for verification.')
-      item.status = 'verification'
-      label = 'Repair recorded'
-      publicNote = 'The repair is done. Staff are testing it.'
-      break
-    case 'pass':
-    case 'fail':
-      if (item.status !== 'verification' || !note)
-        return rejected('Record the verification results first.')
-      if (command.action === 'fail') {
-        item.status = 'progress'
-        label = 'Verification failed'
-        publicNote = 'Staff found that it needs further work.'
-      } else {
-        item.status = 'resolved'
-        item.closedAt = ws.now
-        release(ws, item)
-        label = 'Verification passed · resolved'
-        publicNote = 'Staff verified the repair and resolved this case.'
-      }
-      break
-    case 'unconfirmed':
-    case 'duplicate': {
-      if (item.status !== 'investigating' || !note)
-        return rejected('Start an investigation and add a reason before closing this case.')
-      if (item.restrictedSince !== undefined)
-        return rejected('Verify the machine before closing a case with a maintenance restriction.')
-      if (command.action === 'duplicate') {
-        const linked = ws.cases[command.linkedCaseId ?? '']
-        if (
-          !linked ||
-          linked.id === item.id ||
-          linked.shopId !== item.shopId ||
-          linked.machineId !== item.machineId ||
-          linked.place !== item.place ||
-          linked.status === 'duplicate'
-        )
-          return rejected('Select another case about the same thing.')
-        item.linkedCaseId = linked.id
-        item.status = 'duplicate'
-        label = 'Linked duplicate'
-        publicNote = `Staff linked this report to case ${linked.id} about the same problem.`
-      } else {
-        item.status = 'unconfirmed'
-        label = 'Closed without repair'
-        publicNote = 'Staff checked and no repair was needed.'
-      }
-      item.closedAt = ws.now
-      break
-    }
+    return rejected('This report is outside your selected owner’s branches.')
+  if (isClosedCase(item)) return rejected('This report is already closed.')
+  if (command.type === 'close-reports') {
+    closeCases(ws, openCasesAbout(ws, item), 'Closed', {
+      news: 'Fixed',
+      publicNote: 'The shop fixed the problem and closed your report.',
+    })
+    return accepted(item.id)
   }
-  record(ws, item, label, publicNote, note)
+  if (!item.machineId) return rejected('Only a machine can be taken out of service.')
+  if (openCasesAbout(ws, item).some((entry) => entry.restrictedSince !== undefined))
+    return rejected('This machine is already out of service.')
+  item.restrictedSince = ws.now
+  record(ws, item, 'Taken out of service', {
+    news: 'Out of service',
+    publicNote: 'The shop took this machine out of service until it is fixed.',
+  })
   return accepted(item.id)
 }

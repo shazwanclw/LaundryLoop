@@ -262,18 +262,18 @@ function ShopForm({ shop, branches }: { shop: Shop; branches: Shop[] }) {
     if (!result.ok) return setError(result.error)
     setError('')
     setSaved(true)
-    flash('Branch profile saved.')
+    flash('Profile saved.')
   }
 
   return (
     <Panel className="op-panel op-hours-panel">
       <SectionHeading
-        title="Public branch profile"
+        title={branches.length > 1 ? 'Public branch profile' : 'Public shop profile'}
         description="Customer pages use these public details and self-service hours."
         action={<StaffedBranchPicker label="Branch" shops={branches} selected={shop} />}
       />
       <form className="stack op-form" onSubmit={submit} onChange={() => setSaved(false)}>
-        <div className="form-grid">
+        <div className="form-grid op-profile-fields">
           <Field label="Shop display name">
             <input name="name" defaultValue={shop.name} required maxLength={70} />
           </Field>
@@ -288,7 +288,7 @@ function ShopForm({ shop, branches }: { shop: Shop; branches: Shop[] }) {
         <InlineError error={error} />
         {saved && (
           <p className="op-save-status" role="status">
-            Branch profile saved.
+            Profile saved.
           </p>
         )}
         <div className="op-form-actions">
@@ -298,7 +298,7 @@ function ShopForm({ shop, branches }: { shop: Shop; branches: Shop[] }) {
             </ActionLink>
           )}
           <Button type="submit" variant="primary">
-            Save branch profile
+            Save profile
           </Button>
         </div>
       </form>
@@ -307,18 +307,20 @@ function ShopForm({ shop, branches }: { shop: Shop; branches: Shop[] }) {
 }
 
 export function OperatorSettings() {
-  const { allBranches, selectedBranch } = useOperator()
+  const { allBranches, oneShop, selectedBranch } = useOperator()
   const shop = selectedBranch ?? allBranches[0]
   return (
     <div className="stack op-page">
       <PageHeader
         title="Business settings"
-        description="Manage the details customers see for your branches."
+        description={`Manage the details customers see for your ${oneShop ? 'shop' : 'branches'}.`}
         actions={
-          <ActionLink to="/operator/branches" variant="secondary">
-            <Store size={17} />
-            View branches
-          </ActionLink>
+          !oneShop && (
+            <ActionLink to="/operator/branches" variant="secondary">
+              <Store size={17} />
+              View branches
+            </ActionLink>
+          )
         }
       />
       {shop ? (

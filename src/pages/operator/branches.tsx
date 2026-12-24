@@ -23,14 +23,14 @@ import { useKept } from '../../visits'
 import { activeCase, branchHref, useOperator, useFilters, CounterBadge, BranchLink } from './shared'
 
 export function OperatorBranches() {
-  const { ws, ownerId, allBranches } = useOperator()
+  const { ws, ownerId, allBranches, oneShop } = useOperator()
   const [compare, setCompare] = useKept('compare', false)
   return (
     <div className="stack op-page">
       <PageHeader
-        title="Branches"
-        eyebrow={ws.owners[ownerId]?.name}
-        description="Review opening status, available machines and service counters for your branches."
+        title={oneShop ? 'Your shop' : 'Branches'}
+        eyebrow={oneShop ? undefined : ws.owners[ownerId]?.name}
+        description={`Review opening status, available machines and service counters for your ${oneShop ? 'shop' : 'branches'}.`}
         actions={
           allBranches.length > 1 && (
             <Button variant="secondary" aria-pressed={compare} onClick={() => setCompare(!compare)}>
@@ -135,7 +135,7 @@ export function OperatorBranches() {
                     Machines
                   </BranchLink>
                   <BranchLink path="maintenance" shopId={shop.id} variant="ghost">
-                    Maintenance
+                    Reports
                   </BranchLink>
                   {shop.counter && (
                     <BranchLink path="queues" shopId={shop.id} variant="ghost">
@@ -228,18 +228,18 @@ function IntegrationDetails({ shop, onClose }: { shop: Shop; onClose: () => void
 }
 
 export function OperatorIntegrations() {
-  const { ws, branches } = useOperator()
+  const { ws, branches, oneShop } = useOperator()
   const filters = useFilters()
   const active = branches.find((shop) => shop.id === filters.value('feed'))
   return (
     <div className="stack op-page">
       <PageHeader
         title="Integration health"
-        description="Review the feeds that supply machine status for your branches."
+        description={`Review the ${oneShop ? 'feed' : 'feeds'} that ${oneShop ? 'supplies' : 'supply'} machine status for your ${oneShop ? 'shop' : 'branches'}.`}
       />
       <Panel className="op-panel">
         <SectionHeading
-          title="Branch feeds"
+          title={oneShop ? 'Machine feed' : 'Branch feeds'}
           description="Machine observations are independent of the payment methods listed for a shop."
         />
         {branches.length ? (

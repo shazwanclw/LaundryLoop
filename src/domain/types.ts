@@ -4,14 +4,7 @@ export type MachineState = 'available' | 'in-use' | 'cycle-finished' | 'out-of-s
 export type TelemetryState = 'ready' | 'running' | 'completed' | 'fault' | 'unconfirmed'
 export type IntegrationKind = 'Vendor API' | 'QR controller' | 'IoT retrofit'
 export type Priority = 'normal' | 'high' | 'urgent'
-export type CaseStatus =
-  | 'pending'
-  | 'investigating'
-  | 'progress'
-  | 'verification'
-  | 'resolved'
-  | 'duplicate'
-  | 'unconfirmed'
+export type CaseStatus = 'open' | 'closed'
 export type TicketStatus = 'waiting' | 'called' | 'serving' | 'handed-over' | 'cancelled' | 'no-show'
 export type OrderStatus = 'received' | 'washing' | 'drying' | 'ready' | 'collected'
 export type CounterState = 'open' | 'closed' | 'paused' | 'full' | 'cutoff'
@@ -136,12 +129,10 @@ export interface MaintenanceCase {
   source: 'Customer' | 'Operator' | 'Telemetry'
   status: CaseStatus
   priority: Priority
-  assignee: string
   createdAt: number
   closedAt?: number
   restrictedSince?: number
   downtimeMinutes: number
-  linkedCaseId?: string
   timeline: CaseEvent[]
 }
 export interface CheckResult {
@@ -244,7 +235,8 @@ export interface Workspace {
   schemaVersion: 1
   now: number
   clockMode: 'presentation' | 'auto'
-  clockDriverId?: string
+  /** How many times faster than real time the clock runs. */
+  clockSpeed?: number
   owners: Record<string, Owner>
   shops: Record<string, Shop>
   machines: Record<string, Machine>
@@ -315,21 +307,9 @@ export type Command =
       priority?: Priority
     }
   | {
-      type: 'case-action'
+      /** Closes every open report about the same machine or place. */
+      type: 'close-reports' | 'take-out-of-service'
       caseId: string
-      action:
-        | 'investigate'
-        | 'confirm'
-        | 'restrict'
-        | 'repair'
-        | 'pass'
-        | 'fail'
-        | 'unconfirmed'
-        | 'duplicate'
-      note?: string
-      priority?: Priority
-      assignee?: string
-      linkedCaseId?: string
     }
   | { type: 'join-queue'; shopId: string; serviceId: string; bags: number; note?: string }
   | { type: 'cancel-own-ticket'; id: string }
@@ -355,6 +335,7 @@ export type Command =
   | { type: 'read-all'; role: Role }
   | { type: 'advance-time'; minutes: number }
   | { type: 'set-clock-mode'; mode: Workspace['clockMode'] }
+  | { type: 'set-clock-speed'; speed: number }
   | { type: 'set-demo-time'; preset: 'office' | 'after' }
   | { type: 'set-integration'; shopId: string; connected: boolean }
   | { type: 'acknowledge-incident'; id: string }

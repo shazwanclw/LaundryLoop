@@ -9,6 +9,7 @@ import {
   shopMachines,
   subjectLabel,
 } from '../../domain/selectors'
+import { reportersOf } from '../../domain/reporters'
 import type { Shop, Workspace } from '../../domain/types'
 import { Badge, PageHeader, Panel, SectionHeading } from '../../ui'
 import { CheckList } from './checks'
@@ -17,7 +18,6 @@ import {
   priorityRank,
   stateOrder,
   activeCase,
-  inRepair,
   caseHref,
   useOperator,
   PriorityBadge,
@@ -83,25 +83,15 @@ function BranchRows({ ws, branches }: { ws: Workspace; branches: Shop[] }) {
   )
 }
 
-const nextStep = {
-  pending: 'Check',
-  investigating: 'Continue checking',
-  progress: 'Check repair progress',
-  verification: 'Verify repair',
-  resolved: 'View repair',
-  duplicate: 'View linked case',
-  unconfirmed: 'View report',
-}
-
 export function OperatorOverview() {
-  const { ws, ownerId, branches, machines, cases } = useOperator()
+  const { ws, ownerId, branches, oneShop, machines, cases } = useOperator()
   const openCases = cases
     .filter(activeCase)
     .sort(
       (a, b) => priorityRank[b.priority] - priorityRank[a.priority] || a.createdAt - b.createdAt,
     )
-  // New customer reports are in the chart. This list is the work already under way.
-  const repairs = openCases.filter((entry) => entry.source !== 'Customer' || inRepair(entry))
+  // Customer reports are in the chart. These are the problems that staff or the machine found.
+  const others = openCases.filter((entry) => !reportersOf(ws, entry).length)
   const staffed = branches.filter((shop) => shop.counter)
   const waiting = staffed.reduce((total, shop) => total + getQueueInfo(ws, shop).waiting, 0)
   const offline = branches.filter((shop) => !ws.integrations[shop.id]?.connected)
@@ -115,10 +105,10 @@ export function OperatorOverview() {
     <div className="stack op-page">
       <PageHeader
         title="Operations overview"
-        eyebrow={ws.owners[ownerId]?.name}
+        eyebrow={oneShop ? undefined : ws.owners[ownerId]?.name}
         description={urgent
           ? `${urgent} urgent ${urgent === 1 ? 'problem needs' : 'problems need'} attention.`
-          : 'Check reports, repairs and counter queues across your branches.'}
+          : `Check reports, machines and counter queues ${oneShop ? 'at your shop' : 'across your branches'}.`}
       />
       <div className="op-metrics">
         <MetricLink
@@ -139,14 +129,14 @@ export function OperatorOverview() {
           to="/operator/queues"
           label="Waiting at counters"
           value={waiting}
-          hint={`${staffed.length} staffed ${staffed.length === 1 ? 'branch' : 'branches'}`}
+          hint={oneShop ? 'Drop-off tickets' : `${staffed.length} staffed ${staffed.length === 1 ? 'branch' : 'branches'}`}
           icon={<ListOrdered size={19} />}
         />
         <MetricLink
           to="/operator/integrations"
-          label="Branches offline"
-          value={offline.length}
-          hint={`${branches.length - offline.length} connected`}
+          label={oneShop ? 'Machine updates' : 'Branches offline'}
+          value={oneShop ? (offline.length ? 'Offline' : 'Live') : offline.length}
+          hint={oneShop ? branches[0].area : `${branches.length - offline.length} connected`}
           icon={<Cable size={19} />}
         />
       </div>
@@ -178,13 +168,13 @@ export function OperatorOverview() {
       </div>
       <div className="op-overview-grid">
         <Panel className="op-panel">
-          <SectionHeading title="Repairs to finish" />
-          {repairs.length || offline.length ? (
+          <SectionHeading title="Other problems" />
+          {others.length || offline.length ? (
             <ul className="op-list">
-              {repairs.slice(0, 4).map((entry) => (
+              {others.slice(0, 4).map((entry) => (
                 <li key={entry.id}>
                   <Link className="op-list-link" to={caseHref(entry.id)}>
-                    <strong>{nextStep[entry.status]} &middot; {entry.category}</strong>
+                    <strong>{entry.category}</strong>
                     <span>
                       {ws.shops[entry.shopId]?.name} · {subjectLabel(ws, entry)} ·{' '}
                       {entry.id}
@@ -205,7 +195,7 @@ export function OperatorOverview() {
             </ul>
           ) : (
             <p className="op-panel-empty">
-              All branches are connected and there are no open repairs.
+              {oneShop ? 'Your machines are' : 'All branches are'} connected and nothing else needs attention.
             </p>
           )}
         </Panel>
@@ -243,10 +233,10 @@ export function OperatorOverview() {
       <div className="grid-two">
         <Panel className="op-panel">
           <SectionHeading
-            title="Branch activity"
+            title={oneShop ? 'Your shop' : 'Branch activity'}
             action={
               <Link to="/operator/branches" className="op-text-link">
-                All branches
+                {oneShop ? 'Shop details' : 'All branches'}
               </Link>
             }
           />
@@ -254,7 +244,7 @@ export function OperatorOverview() {
         </Panel>
         <Panel className="op-panel">
           <SectionHeading
-            title="Staffed counters"
+            title={oneShop ? 'Drop-off counter' : 'Staffed counters'}
             action={
               <Link to="/operator/queues" className="op-text-link">
                 Manage queues

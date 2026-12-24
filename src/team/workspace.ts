@@ -62,6 +62,15 @@ export function startCloudWorkspace() {
   started = true
   void connect()
 
+  // The first open tab moves the clock. When it closes, the browser hands over to the next one.
+  const runClock = () => useWorkspace.setState({ runsClock: true })
+  if ('locks' in navigator)
+    void navigator.locks.request('laundryloop-clock', () => {
+      runClock()
+      return new Promise(() => {})
+    })
+  else runClock()
+
   const unsubscribe = useWorkspace.subscribe((state, previous) => {
     if (state.workspaceRevision !== previous.workspaceRevision) void active?.change(state.ws)
   })

@@ -26,6 +26,14 @@ function rememberShop(shopId: string, at: number) {
   }
 }
 
+export function forgetRecentShops() {
+  try {
+    localStorage.removeItem(STORE)
+  } catch {
+    // Nothing was kept.
+  }
+}
+
 /** Adds the shop on this page to Recently viewed. */
 export function useRememberShop(shopId: string | undefined) {
   const known = useWorkspace((state) => Boolean(shopId && state.ws.shops[shopId]))

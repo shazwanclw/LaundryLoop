@@ -35,6 +35,11 @@ let restoring = false
 let returned = false
 let handled = ''
 
+/** Forgets where the user was on earlier pages, for when everything starts again. */
+export function forgetVisits() {
+  for (const index of Object.keys(visits).map(Number)) if (index !== current) delete visits[index]
+}
+
 /** True when the user came back to this page, rather than opening it afresh. */
 export const cameBack = () => returned
 
@@ -134,6 +139,12 @@ export function useKept<T>(name: string, initial: T | (() => T)) {
     if (visit) visit.kept[name] = value
   }, [name, value])
   return state
+}
+
+/** Leaves a page that is finished with: back to the last page, or to `to` when there is none. */
+export function useGoBack(to: string) {
+  const navigate = useNavigate()
+  return () => void (visits[position() - 1] ? navigate(-1) : navigate(to, { replace: true }))
 }
 
 /** Goes to the page the user was on. Opens `to` when there is none, for example from a shared link. */

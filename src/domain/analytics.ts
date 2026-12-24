@@ -237,7 +237,7 @@ export function buildUsageAnalytics(ws: Workspace, scope: UsageScope) {
 
   const hourly = byHour.map((totals, index) => ({ hour: index, label: hourLabel(index), ...measured(totals) }))
   const peak = hourly.filter((row) => row.runningMinutes > 0).sort((a, b) => b.runningMinutes / b.monitoredMinutes - a.runningMinutes / a.monitoredMinutes)[0]
-  const resolved = cases.filter((record) => record.status === 'resolved' && record.closedAt !== undefined && inRange(record.closedAt))
+  const closed = cases.filter((record) => record.closedAt !== undefined && inRange(record.closedAt))
 
   return {
     summary: measured(allUsage),
@@ -247,7 +247,7 @@ export function buildUsageAnalytics(ws: Workspace, scope: UsageScope) {
     byMachine: machines.map((machine) => ({ machine, ...measured(machineTotals.get(machine.id)!) })),
     peakHour: peak?.hour ?? null,
     faultReports: Object.values(ws.reports).filter((report) => report.machineId !== undefined && machineIds.has(report.machineId) && inRange(report.createdAt)).length,
-    meanResolutionMinutes: resolved.length > 0 ? resolved.reduce((sum, record) => sum + minutesBetween(record.createdAt, record.closedAt!), 0) / resolved.length : null,
+    meanCloseMinutes: closed.length > 0 ? closed.reduce((sum, record) => sum + minutesBetween(record.createdAt, record.closedAt!), 0) / closed.length : null,
     cases: cases.filter((record) => record.createdAt < to && (record.closedAt ?? ws.now) >= from),
   }
 }

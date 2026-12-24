@@ -80,13 +80,16 @@ export function Select({
     const list = menu.current
     list.style.minWidth = `${Math.min(width - EDGE * 2, Math.max(box.width, 190))}px`
     list.style.maxWidth = `${width - EDGE * 2}px`
+    // Opening upwards, the menu stops below the page's top bar.
+    const bar = button.current.closest('dialog') ? null : document.querySelector('.topbar')
+    const top = Math.max(0, bar?.getBoundingClientRect().bottom ?? 0) + EDGE
     const below = window.innerHeight - box.bottom - GAP - EDGE
-    const above = box.top - GAP - EDGE
+    const above = box.top - GAP - top
     const up = list.offsetHeight > below && above > below
     list.style.maxHeight = `${Math.min(380, Math.max(120, up ? above : below))}px`
     const left = box.left + list.offsetWidth > width - EDGE ? box.right - list.offsetWidth : box.left
     list.style.left = `${Math.max(EDGE, Math.min(left, width - EDGE - list.offsetWidth))}px`
-    list.style.top = `${up ? Math.max(EDGE, box.top - GAP - list.offsetHeight) : box.bottom + GAP}px`
+    list.style.top = `${up ? Math.max(top, box.top - GAP - list.offsetHeight) : box.bottom + GAP}px`
     list.dataset.side = up ? 'top' : 'bottom'
     const close = () => setOpen(false)
     window.addEventListener('resize', close)

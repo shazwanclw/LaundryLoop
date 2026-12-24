@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { applyCommand } from '../src/domain/commands'
 import { alertSettings, customerActivity, laundryTimer, upcomingAlerts } from '../src/domain/activity'
-import { createSeed, DEMO_AFTER } from '../src/domain/seed'
+import { createSeed, DEMO_AFTER, MINUTE } from '../src/domain/seed'
 import {
   CUSTOMER_ID,
   filterMachines,
   getQueueInfo,
   getTicketProgress,
   machineState,
+  timeLeft,
 } from '../src/domain/selectors'
 import type { Command, Workspace } from '../src/domain/types'
 
@@ -196,14 +197,43 @@ describe('LaundryLoop workspace', () => {
       durationMinutes: 10,
     })
     const auto = change(started, { type: 'set-clock-mode', mode: 'auto' })
-    const ready = change(auto, { type: 'advance-time', minutes: 12 })
+    const ready = change(auto, { type: 'advance-time', minutes: 14 })
     expect(machineState(ready, ready.machines[machineId])).toBe('available')
     expect(
       Object.values(ready.notifications).filter((alert) => alert.category === 'availability'),
     ).toHaveLength(1)
   })
 
-  it('keeps a restriction through failed verification and feed loss', () => {
+  it('plays the same way every time the clock runs from the start', () => {
+    const play = () => {
+      let ws = change(createSeed(), { type: 'add-laundry', machineId: running })
+      expect(timeLeft(ws, ws.now + 8 * MINUTE)).toBe('8 min')
+      ws = change(ws, { type: 'set-clock-mode', mode: 'auto' })
+      const states: string[] = []
+      for (let minute = 0; minute < 14; minute++) {
+        ws = change(ws, { type: 'advance-time', minutes: 1 })
+        states.push(machineState(ws, ws.machines[running]))
+      }
+      return { ws, states }
+    }
+    const first = play()
+    expect(play()).toEqual(first)
+    expect(first.states.indexOf('cycle-finished')).toBe(7)
+    // The customer's own machine waits until they collect their laundry.
+    expect(first.states.at(-1)).toBe('cycle-finished')
+    const titles = Object.values(first.ws.notifications).map((item) => item.title)
+    expect(titles).toEqual(['Washer 02 · 5 min left', 'Washer 02 · Cycle complete'])
+    // Everyone else's is free again a few minutes later.
+    expect(machineState(first.ws, first.ws.machines['loop-lagoon-w03'])).toBe('available')
+  })
+
+  it('shows seconds once the clock runs', () => {
+    const ws = change(change(createSeed(), { type: 'set-clock-mode', mode: 'auto' }), { type: 'advance-time', minutes: 0.3 })
+    expect(timeLeft(ws, ws.now + 7.7 * MINUTE)).toBe('7:42')
+    expect(timeLeft(ws, ws.now + 61 * MINUTE)).toBe('1:01:00')
+  })
+
+  it('keeps a machine out of service through feed loss until its reports are closed', () => {
     const reported = change(createSeed(), {
       type: 'submit-report',
       shopId: lagoon,
@@ -211,53 +241,16 @@ describe('LaundryLoop workspace', () => {
       category: 'Loud noise or shaking',
       description: 'There is a loud scraping noise.',
     })
-    const report = Object.values(reported.reports).at(-1)!
+    const { caseId } = Object.values(reported.reports).at(-1)!
     expect(machineState(reported, reported.machines[ready])).toBe('available')
-    const investigated = change(reported, {
-      type: 'case-action',
-      caseId: report.caseId,
-      action: 'investigate',
-    })
-    const confirmed = change(investigated, {
-      type: 'case-action',
-      caseId: report.caseId,
-      action: 'confirm',
-      assignee: 'Technical team',
-    })
-    const restricted = change(confirmed, {
-      type: 'case-action',
-      caseId: report.caseId,
-      action: 'restrict',
-      note: 'Inspect drum.',
-    })
-    const repaired = change(restricted, {
-      type: 'case-action',
-      caseId: report.caseId,
-      action: 'repair',
-      note: 'Replaced bearing.',
-    })
-    const failed = change(repaired, {
-      type: 'case-action',
-      caseId: report.caseId,
-      action: 'fail',
-      note: 'Noise persisted.',
-    })
-    const offline = change(failed, { type: 'set-integration', shopId: lagoon, connected: false })
-    expect(offline.cases[report.caseId].status).toBe('progress')
+    const out = change(reported, { type: 'take-out-of-service', caseId })
+    const offline = change(out, { type: 'set-integration', shopId: lagoon, connected: false })
     expect(machineState(offline, offline.machines[ready])).toBe('out-of-service')
-    const repairedAgain = change(offline, {
-      type: 'case-action',
-      caseId: report.caseId,
-      action: 'repair',
-      note: 'Re-seated assembly.',
-    })
-    const passed = change(repairedAgain, {
-      type: 'case-action',
-      caseId: report.caseId,
-      action: 'pass',
-      note: 'Test cycle passed.',
-    })
-    expect(machineState(passed, passed.machines[ready])).toBe('unknown')
+    const closed = change(offline, { type: 'close-reports', caseId })
+    expect(closed.cases[caseId].status).toBe('closed')
+    expect(machineState(closed, closed.machines[ready])).toBe('unknown')
+    const back = change(closed, { type: 'set-integration', shopId: lagoon, connected: true })
+    expect(machineState(back, back.machines[ready])).toBe('available')
   })
 
   it('rejects cross-owner maintenance changes', () => {
@@ -270,7 +263,7 @@ describe('LaundryLoop workspace', () => {
     })
     const caseId = Object.values(reported.reports).at(-1)!.caseId
     expect(
-      applyCommand(reported, { type: 'case-action', caseId, action: 'investigate' }, 'owner-02').result
+      applyCommand(reported, { type: 'close-reports', caseId }, 'owner-02').result
         .ok,
     ).toBe(false)
   })

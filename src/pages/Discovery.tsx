@@ -30,10 +30,9 @@ import type { FormEvent, ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { analyticsDate, buildUsageAnalytics, earliestHistoryDate, hourLabel } from '../domain/analytics'
 import { checkedWhen, checkStatus } from '../domain/checks'
-import { customerActivity, laundryTimer, linkedReportCase } from '../domain/activity'
+import { customerActivity, laundryTimer } from '../domain/activity'
 import {
   ageLabel,
-  caseStatusLabels,
   counterStateLabels,
   currentCycle,
   filterMachines,
@@ -43,7 +42,7 @@ import {
   machineHref,
   machineState,
   machineStateLabels,
-  minutesLabel,
+  timeLeft,
   money,
   shopAvailability,
   shopHref,
@@ -375,8 +374,6 @@ function ShopCard({
   )
 }
 
-const minutesLeft = (ms: number) => `${Math.max(1, Math.ceil(ms / 60_000))} min left`
-
 /** The customer's laundry in progress, so every task can be picked up again from Home. */
 function RightNow({ ws }: { ws: Workspace }) {
   const { running, finished, ticket, openReports } = customerActivity(ws)
@@ -409,7 +406,7 @@ function RightNow({ ws }: { ws: Workspace }) {
     const timer = laundryTimer(ws, session)
     const remaining = timer ? timer.endsAt - ws.now : 0
     const status = timer
-      ? remaining > 0 ? minutesLeft(remaining) : 'Finishing'
+      ? remaining > 0 ? `${timeLeft(ws, timer.endsAt)} left` : 'Finishing'
       : machineStateLabels[machineState(ws, machine)]
     items.push({
       key: session.id,
@@ -437,13 +434,12 @@ function RightNow({ ws }: { ws: Workspace }) {
     })
   }
   for (const report of openReports) {
-    const status = linkedReportCase(ws, report).current?.status ?? 'pending'
     items.push({
       key: report.id,
       to: `/customer/reports/${encodeURIComponent(report.id)}`,
       icon: CircleAlert,
       title: `Report ${report.id}`,
-      detail: `${caseStatusLabels[status]} · ${subjectLabel(ws, report)}`,
+      detail: `${report.category} · ${subjectLabel(ws, report)}`,
     })
   }
   if (!items.length) return null
@@ -1332,7 +1328,7 @@ export function Explore() {
 function machineTiming(ws: Workspace, machine: Machine) {
   const cycle = currentCycle(ws, machine)
   if (!machine.supportsTimer || !cycle || machineState(ws, machine) !== 'in-use') return '—'
-  return `~${minutesLabel(Math.ceil(Math.max(0, cycle.endsAt - ws.now) / 60_000))}`
+  return `~${timeLeft(ws, cycle.endsAt)}`
 }
 
 function MachineCard({
@@ -1861,13 +1857,15 @@ export function ShopDetail() {
           description="Where the shop is in Bandar Sunway."
           onClose={() => setDirections(false)}
         >
-          <AreaMap shops={[shop]} ws={ws} />
-          <p className="muted">
-            {shop.location} · {shop.distanceKm.toFixed(1)} km away
-          </p>
-          <Button variant="primary" onClick={() => setDirections(false)}>
-            Done
-          </Button>
+          <div className="stack">
+            <AreaMap shops={[shop]} ws={ws} />
+            <p className="muted">
+              {shop.location} · {shop.distanceKm.toFixed(1)} km away
+            </p>
+            <Button variant="primary" onClick={() => setDirections(false)}>
+              Done
+            </Button>
+          </div>
         </Dialog>
       )}
     </div>
@@ -1931,7 +1929,7 @@ export function Compare() {
           .map((machine) => currentCycle(ws, machine)?.endsAt ?? Infinity)
         const soonest = Math.min(...estimates)
         return Number.isFinite(soonest)
-          ? `~${minutesLabel(Math.ceil(Math.max(0, soonest - ws.now) / 60_000))}`
+          ? `~${timeLeft(ws, soonest)}`
           : '—'
       }),
     },

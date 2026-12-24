@@ -1,4 +1,4 @@
-import { alertSettings } from './activity'
+import { alertSettings, laundryOf } from './activity'
 import { createCase, isClosedCase } from './maintenance'
 import { accepted, nextId, notify, rejected } from './mutations'
 import { DEMO_AFTER, DEMO_START, MINUTE } from './seed'
@@ -164,6 +164,22 @@ function remindEarly(ws: Workspace, before: number) {
   }
 }
 
+/** How many times faster than real time the clock can run. */
+export const clockSpeeds = [1, 10, 30]
+
+const EMPTIED_AFTER = 4 * MINUTE
+
+/** Other people collect their laundry a few minutes after it ends. The customer's own machine waits for them. */
+function emptyFinished(ws: Workspace) {
+  for (const machine of Object.values(ws.machines)) {
+    if (machine.state !== 'completed' || !machine.supportsReadiness || !ws.integrations[machine.shopId].connected) continue
+    const finishedAt = currentCycle(ws, machine)?.finishedAt ?? machine.updatedAt
+    if (ws.now - finishedAt < EMPTIED_AFTER) continue
+    if (laundryOf(ws, machine) && !ws.follows.includes(machine.id)) continue
+    confirmReady(ws, machine)
+  }
+}
+
 const TIP_HOUR = 18
 const tipDay = (at: number) => Math.floor((at + (8 - TIP_HOUR) * 60 * MINUTE) / (1440 * MINUTE))
 
@@ -254,16 +270,12 @@ export function moveClock(ws: Workspace, at: number) {
   remindEarly(ws, before)
   sendEveningTip(ws, before)
 
+  if (ws.clockMode === 'auto') emptyFinished(ws)
   const window = 12 * MINUTE
   if (ws.clockMode === 'auto' && Math.floor(before / window) !== Math.floor(ws.now / window)) {
     const machine = ws.machines['loop-lagoon-w06']
-    if (
-      machine?.state === 'completed' &&
-      machine.supportsReadiness &&
-      ws.integrations[machine.shopId].connected
-    )
-      confirmReady(ws, machine)
-    else if (machine && machineState(ws, machine) === 'available') startCycle(ws, machine, 22)
+    // One that was emptied just now stays free for a while, so nobody is told about it in vain.
+    if (machine && machine.updatedAt < ws.now && machineState(ws, machine) === 'available') startCycle(ws, machine, 22)
   }
 }
 

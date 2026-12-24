@@ -11,6 +11,8 @@ import {
   Compass,
   House,
   ListOrdered,
+  LogIn,
+  LogOut,
   MapPin,
   Menu,
   PackageCheck,
@@ -29,12 +31,14 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { ComponentType } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { customerActivity } from './domain/activity'
-import { ageLabel, fmtTime, ownedShops, scopedNotifications } from './domain/selectors'
+import { ageLabel, fmtTime, scopedNotifications } from './domain/selectors'
 import type { Category, Role } from './domain/types'
 import { Compare, CustomerOverview, Explore, ShopDetail } from './pages/Discovery'
 import { useDelivery } from './delivery'
 import { NotificationSettings } from './pages/NotificationSettings'
-import { canRunAutomaticClock, useWorkspace } from './store'
+import { SignIn } from './pages/SignIn'
+import { accountHome, businessShops, logOut, useAccount } from './account'
+import { useWorkspace } from './store'
 import { CloudSaveStatus } from './team/CloudPersistence'
 import { Select } from './Select'
 import { ActionLink, Badge, Button, compactNavigation, Cover, Dialog, EmptyState, Field, PageHeader, Panel, useMediaQuery } from './ui'
@@ -122,7 +126,7 @@ const menus: Record<Role, { label: string; items: NavItem[] }[]> = {
       items: [
         { label: 'Overview', route: 'overview', icon: House },
         { label: 'Machines', route: 'machines', icon: WashingMachine },
-        { label: 'Reports and repairs', route: 'maintenance', icon: Flag },
+        { label: 'Reports', route: 'maintenance', icon: Flag },
         { label: 'Machine check', route: 'checks', icon: ClipboardCheck },
         { label: 'Counter queue', route: 'queues', icon: ListOrdered },
         { label: 'Drop-off orders', route: 'drop-off-orders', icon: PackageCheck },
@@ -154,6 +158,11 @@ const menus: Record<Role, { label: string; items: NavItem[] }[]> = {
     },
   ],
 }
+const homes: Record<Role, string> = {
+  customer: '/customer/overview',
+  operator: '/operator/overview',
+  admin: '/admin/overview',
+}
 const roleLabels: Record<Role, string> = {
   customer: 'Customer',
   operator: 'Business owner',
@@ -163,13 +172,14 @@ const categoryLabels: Record<Category, string> = {
   cycle: 'Cycle',
   availability: 'Availability',
   queue: 'Queue',
-  maintenance: 'Maintenance',
+  maintenance: 'Reports',
   integration: 'Integration',
   promo: 'Offers and tips',
 }
 
 function NavItems({ role, onNavigate }: { role: Role; onNavigate?: () => void }) {
   const location = useLocation()
+  const oneShop = useBusinessShops().length === 1
   const carriesDiscoveryFilters = location.pathname === '/customer/explore'
   return (
     <>
@@ -177,7 +187,8 @@ function NavItems({ role, onNavigate }: { role: Role; onNavigate?: () => void })
         <div className="nav-section" key={section.label}>
           {role !== 'customer' && <p className="nav-section-title">{section.label}</p>}
           {section.items.map((item) => {
-            const { icon: Icon, label, route } = item
+            const { icon: Icon, route } = item
+            const label = route === 'branches' && oneShop ? 'Your shop' : item.label
             const filters =
               carriesDiscoveryFilters && route === 'explore' ? location.search : ''
             const current = inSection(location.pathname, role, item)
@@ -201,13 +212,45 @@ function NavItems({ role, onNavigate }: { role: Role; onNavigate?: () => void })
   )
 }
 
-function Notifications({ role }: { role: Role }) {
+/** The shops the business account may see. */
+function useBusinessShops() {
   const ws = useWorkspace((state) => state.ws)
   const ownerId = useWorkspace((state) => state.ownerId)
+  const account = useAccount((state) => state.account)
+  return businessShops(ws, ownerId, account)
+}
+
+function useNotifications(role: Role) {
+  const ws = useWorkspace((state) => state.ws)
+  const ownerId = useWorkspace((state) => state.ownerId)
+  const shops = useBusinessShops()
+  return scopedNotifications(ws, role, ownerId).filter(
+    (item) => role !== 'operator' || shops.some((shop) => shop.id === item.shopId),
+  )
+}
+
+/** Log out, or Log in for a guest in the customer app. */
+function AccountLink({ role }: { role: Role }) {
+  const guest = useAccount((state) => state.account?.kind === 'guest')
+  return guest && role === 'customer' ? (
+    <Link to="/login" className="sidebar-link">
+      <LogIn size={19} aria-hidden="true" />
+      Log in
+    </Link>
+  ) : (
+    <button type="button" className="sidebar-link" onClick={logOut}>
+      <LogOut size={19} aria-hidden="true" />
+      Log out
+    </button>
+  )
+}
+
+function Notifications({ role }: { role: Role }) {
+  const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
   const [unreadOnly, setUnreadOnly] = useKept('unread', false)
   const [category, setCategory] = useKept('category', 'all')
-  const all = scopedNotifications(ws, role, ownerId)
+  const all = useNotifications(role)
   const unread = all.filter((item) => !item.read).length
   const items = all.filter(
     (item) => (!unreadOnly || !item.read) && (category === 'all' || item.category === category),
@@ -217,7 +260,7 @@ function Notifications({ role }: { role: Role }) {
       title="Notifications"
       description={
         role === 'customer'
-          ? 'Your cycles, queue turns and repairs.'
+          ? 'Your cycles, queue turns and reports.'
           : 'Updates from the LaundryLoop workspace.'
       }
       actions={
@@ -409,7 +452,6 @@ function LegacyBusyHours() {
 function AppRoutes({ role }: { role: Role }) {
   return (
     <Routes>
-      <Route path="/" element={<Navigate replace to="/customer/overview" />} />
       <Route path="/customer" element={<Navigate replace to="/customer/overview" />} />
       <Route path="/customer/overview" element={<CustomerOverview />} />
       <Route path="/customer/explore" element={<Explore />} />
@@ -499,35 +541,71 @@ const mobileRoutes: Record<Role, NavItem[]> = {
   ],
 }
 
+/** Moves the clock while it runs. It stays on through the login page. */
+function useRunningClock() {
+  const running = useWorkspace((state) => state.ws.clockMode === 'auto' && state.runsClock)
+  const fast = useWorkspace((state) => (state.ws.clockSpeed ?? 1) > 1)
+  const tick = useWorkspace((state) => state.tick)
+  useEffect(() => {
+    if (!running) return
+    let lastTick = Date.now()
+    const interval = window.setInterval(
+      () => {
+        const now = Date.now()
+        tick(now - lastTick)
+        lastTick = now
+      },
+      fast ? 250 : 1000,
+    )
+    return () => window.clearInterval(interval)
+  }, [running, fast, tick])
+}
+
+const isBusinessPage = (path: string) => /^\/operator(\/|\?|$)/.test(path)
+
 export function App() {
+  const { pathname, search, state } = useLocation()
+  const { account, left } = useAccount()
+  useRememberedScroll()
+  useRunningClock()
+
+  if (pathname === '/login' || pathname === '/register') {
+    const from = typeof state?.from === 'string' ? state.from : ''
+    const home = (next: NonNullable<typeof account>) =>
+      from && from !== '/' && (next.kind === 'owner') === isBusinessPage(from) ? from : accountHome(next)
+    if (account && account.kind !== 'guest')
+      return <Navigate replace to={home(account)} />
+    return <SignIn key={pathname} creating={pathname === '/register'} business={isBusinessPage(from)} from={from} home={home} />
+  }
+  if (!account)
+    return <Navigate replace to="/login" state={left ? undefined : { from: pathname + search }} />
+  if (pathname === '/') return <Navigate replace to={accountHome(account)} />
+  return <Shell />
+}
+
+function Shell() {
   const location = useLocation()
   const navigate = useNavigate()
   const segment = location.pathname.split('/')[1]
   const role: Role = segment === 'admin' || segment === 'operator' ? segment : 'customer'
   const ws = useWorkspace((state) => state.ws)
-  const ownerId = useWorkspace((state) => state.ownerId)
+  const account = useAccount((state) => state.account)
+  const shops = useBusinessShops()
   const branchId = useWorkspace((state) => state.branchId)
-  const setOwner = useWorkspace((state) => state.setOwner)
   const setBranch = useWorkspace((state) => state.setBranch)
   const toast = useWorkspace((state) => state.toast)
   const dismissToast = useWorkspace((state) => state.dismissToast)
   const storageStatus = useWorkspace((state) => state.storageStatus)
-  const autoClock = ws.clockMode === 'auto' && canRunAutomaticClock(ws)
-  const tick = useWorkspace((state) => state.tick)
   const [menuOpen, setMenuOpen] = useState(false)
   const compact = useMediaQuery(compactNavigation)
   const [helpOpen, setHelpOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
-  useRememberedScroll()
   useDelivery(role)
-  const recent = useRef<Record<Role, string>>({
-    customer: '/customer/overview',
-    operator: '/operator/overview',
-    admin: '/admin/overview',
-  })
-  const unread = scopedNotifications(ws, role, ownerId).filter((item) => !item.read).length
+  const restarts = useWorkspace((state) => state.restarts)
+  const recent = useRef(homes)
+  const unread = useNotifications(role).filter((item) => !item.read).length
   const linkedBranch = new URLSearchParams(location.search).get('branch') ?? ''
-  const displayedBranch = ws.shops[linkedBranch]?.ownerId === ownerId ? linkedBranch : branchId
+  const displayedBranch = shops.some((shop) => shop.id === linkedBranch) ? linkedBranch : branchId
   const section = menus[role]
     .flatMap((group) => group.items)
     .find((item) => inSection(location.pathname, role, item))
@@ -541,8 +619,13 @@ export function App() {
 
   useEffect(() => {
     if (location.pathname.startsWith(`/${role}/`))
-      recent.current[role] = location.pathname + location.search
+      recent.current = { ...recent.current, [role]: location.pathname + location.search }
   }, [location.pathname, location.search, role])
+
+  // After everything starts again, the other views open at their home page.
+  useEffect(() => {
+    recent.current = homes
+  }, [restarts])
 
   useEffect(() => {
     if (!compact) setMenuOpen(false)
@@ -558,17 +641,6 @@ export function App() {
     const timer = window.setTimeout(dismissToast, toast.tone === 'alert' ? 8000 : 4400)
     return () => window.clearTimeout(timer)
   }, [toast, dismissToast])
-
-  useEffect(() => {
-    if (!autoClock) return
-    let lastTick = Date.now()
-    const interval = window.setInterval(() => {
-      const now = Date.now()
-      tick(now - lastTick)
-      lastTick = now
-    }, 5000)
-    return () => window.clearInterval(interval)
-  }, [autoClock, tick])
 
   return (
     <div className={`app-shell role-${role}`}>
@@ -597,6 +669,7 @@ export function App() {
             <CircleHelp size={19} aria-hidden="true" />
             Help &amp; about
           </button>
+          <AccountLink role={role} />
         </div>
       </aside>
       <div className="workspace-shell">
@@ -666,51 +739,39 @@ export function App() {
         </header>
         {role === 'operator' && (
           <div className="scope-strip">
-            <label>
-              <Building2 size={17} aria-hidden="true" />
-              <span>Owner</span>
-              <Select
-                aria-label="Owner"
-                value={ownerId}
-                onChange={(event) => {
-                  setOwner(event.target.value)
-                  if (/\/(machines|maintenance|checks)\//.test(location.pathname))
-                    navigate('/operator/overview')
-                  else if (location.search) navigate(location.pathname, { replace: true })
-                }}
-              >
-                {Object.values(ws.owners).map((owner) => (
-                  <option key={owner.id} value={owner.id}>
-                    {owner.name}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label>
-              <MapPin size={17} aria-hidden="true" />
-              <span>Branch</span>
-              <Select
-                aria-label="Branch"
-                value={displayedBranch}
-                onChange={(event) => {
-                  setBranch(event.target.value)
-                  const search = new URLSearchParams(location.search)
-                  for (const key of ['branch', 'feed', 'order', 'about']) search.delete(key)
-                  if (search.toString() !== location.search.slice(1))
-                    navigate(
-                      { pathname: location.pathname, search: search.toString() },
-                      { replace: true },
-                    )
-                }}
-              >
-                <option value="">All owned branches</option>
-                {ownedShops(ws, ownerId).map((shop) => (
-                  <option key={shop.id} value={shop.id}>
-                    {shop.name}
-                  </option>
-                ))}
-              </Select>
-            </label>
+            {shops.length === 1 ? (
+              <p className="scope-shop">
+                <Store size={18} aria-hidden="true" />
+                <strong>{shops[0].name}</strong>
+                <span>{shops[0].area}</span>
+              </p>
+            ) : (
+              <label>
+                <MapPin size={17} aria-hidden="true" />
+                <span>Branch</span>
+                <Select
+                  aria-label="Branch"
+                  value={displayedBranch}
+                  onChange={(event) => {
+                    setBranch(event.target.value)
+                    const search = new URLSearchParams(location.search)
+                    for (const key of ['branch', 'feed', 'order', 'about']) search.delete(key)
+                    if (search.toString() !== location.search.slice(1))
+                      navigate(
+                        { pathname: location.pathname, search: search.toString() },
+                        { replace: true },
+                      )
+                  }}
+                >
+                  <option value="">All owned branches</option>
+                  {shops.map((shop) => (
+                    <option key={shop.id} value={shop.id}>
+                      {shop.name}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            )}
           </div>
         )}
         <main id="main-content" className="app-main" tabIndex={-1} ref={main}>
@@ -761,7 +822,15 @@ export function App() {
           <div className="drawer-brand">
             <img width="52" height="52" src="/laundryloop.svg" alt="" />
             <strong>LaundryLoop</strong>
-            <span>Bandar Sunway</span>
+            <span>
+              {role === 'operator' || account?.kind === 'owner'
+                ? shops.length === 1
+                  ? shops[0].name
+                  : `${shops.length} shops`
+                : account?.kind === 'customer'
+                  ? account.name
+                  : 'Browsing as a guest'}
+            </span>
           </div>
           <nav className="mobile-dialog-nav" aria-label="More navigation">
             <NavItems role={role} onNavigate={() => setMenuOpen(false)} />
@@ -782,6 +851,7 @@ export function App() {
               <CircleHelp size={19} />
               Help &amp; about
             </button>
+            <AccountLink role={role} />
           </nav>
           <div className="drawer-roles" role="group" aria-label="View as">
             <p>View as</p>

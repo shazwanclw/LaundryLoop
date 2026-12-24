@@ -1,4 +1,4 @@
-import { createCase, isClosedCase, openCaseFor, record, release } from './maintenance'
+import { closeCases, createCase, isClosedCase, openCaseFor, record, release } from './maintenance'
 import { nextId, rejected } from './mutations'
 import { MINUTE } from './seed'
 import { fmtDate, localMidnight, shopMachines } from './selectors'
@@ -74,14 +74,10 @@ export function submitCheck(
     const open = openCasesOn(ws, machine.id)
     if (answer.ok) {
       if (!answer.closeReports) return { machineId: machine.id, ok: true }
-      for (const item of open) {
-        // A repair that now works is finished. A report that needed no repair is only closed.
-        const repaired = item.status === 'progress' || item.status === 'verification'
-        item.status = repaired ? 'resolved' : 'unconfirmed'
-        item.closedAt = ws.now
-        release(ws, item)
-        record(ws, item, 'Working at the machine check', 'Staff tested this machine at the shop and it is working.')
-      }
+      closeCases(ws, open, 'Working at the machine check', {
+        news: 'Closed',
+        publicNote: 'Staff tested this machine at the shop and it is working.',
+      })
       if (machine.state === 'fault') recordMachine(ws, machine, 'ready', 'Checked at the shop · working', ws.now)
       return { machineId: machine.id, ok: true, closedCases: open.map((item) => item.id) }
     }
@@ -91,19 +87,16 @@ export function submitCheck(
     const item =
       openCaseFor(ws, about, category) ??
       createCase(ws, about, { category, description: note, source: 'Operator', priority: answer.usable ? 'normal' : 'high' })
-    item.status = 'progress'
     if (!answer.usable && item.priority === 'normal') item.priority = 'high'
     if (!answer.usable) item.restrictedSince ??= ws.now
-    else release(ws, item)
-    record(
-      ws,
-      item,
-      'Repair needed after machine check',
-      answer.usable
-        ? 'Staff checked the machine at the shop and are arranging a repair.'
-        : 'Staff checked the machine at the shop and took it out of service until it is repaired.',
+    else for (const entry of openCasesOn(ws, machine.id)) release(ws, entry)
+    record(ws, item, 'Problem found at the machine check', {
+      news: answer.usable ? 'Checked by the shop' : 'Out of service',
+      publicNote: answer.usable
+        ? 'Staff checked the machine at the shop and will get it fixed.'
+        : 'Staff checked the machine at the shop and took it out of service until it is fixed.',
       note,
-    )
+    })
     return { machineId: machine.id, ok: false, category, note, caseId: item.id }
   })
   const id = nextId('V', ws.checks)

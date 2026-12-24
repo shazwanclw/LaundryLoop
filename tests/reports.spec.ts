@@ -64,9 +64,9 @@ test('a report can be about the shop instead of a machine, and says what is miss
 test('the owner sees grouped reports, ranked, filtered and sorted', async ({ page }) => {
   await page.goto('/operator/maintenance')
   const chart = page.getByRole('figure', { name: 'Open reports by number of people' })
-  await expect(chart.getByRole('listitem').filter({ hasText: 'people' }).first()).toContainText(/Dryer 02.*5 people/s)
+  await expect(chart.getByRole('listitem').filter({ hasText: 'people' }).first()).toContainText(/Dryer 02.*7 people/s)
   const list = page.locator('.problem-list > li')
-  await expect(list.first()).toContainText(/Dryer 02.*4people/s)
+  await expect(list.first()).toContainText(/Dryer 02.*6people/s)
   await pick(page, 'Sort reports', 'Oldest first')
   await expect(list.first()).not.toContainText('Dryer not hot enough')
   await pick(page, 'Sort reports', 'Most reported')
@@ -89,7 +89,7 @@ test('the owner sees grouped reports, ranked, filtered and sorted', async ({ pag
   await page.getByRole('button', { name: /^Filter reports/ }).click()
   await popup.getByRole('button', { name: 'Clear' }).click()
   await popup.getByRole('button', { name: 'OK' }).click()
-  await expect(list.filter({ hasText: 'Fixed' })).toHaveCount(1)
+  await expect(list.filter({ hasText: 'Water not draining' })).toContainText(/2\s*people/)
 })
 
 test('a machine check needs every machine, updates customers and settles their reports', async ({ page }) => {

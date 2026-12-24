@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, Wrench } from 'lucide-react'
+import { AlertTriangle, Plus } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ageLabel,
@@ -9,14 +9,14 @@ import {
   machineState,
   machineStateLabels,
   observedAt,
+  timeLeft,
 } from '../../domain/selectors'
 import type { Machine, Workspace } from '../../domain/types'
-import { Select } from '../../Select'
 import {
   ActionLink,
   Button,
+  Choices,
   EmptyState,
-  Field,
   MachineBadge,
   PageHeader,
   Panel,
@@ -32,6 +32,7 @@ import {
   branchHref,
   useOperator,
   useFilters,
+  FilterButton,
   CaseBadge,
   OperatorEmpty,
   TableSearch,
@@ -41,8 +42,7 @@ import { CreateCaseDialog } from './maintenance'
 const machineCountdown = (ws: Workspace, machine: Machine) => {
   const cycle = currentCycle(ws, machine)
   if (!cycle || !machine.supportsTimer || machineState(ws, machine) !== 'in-use') return '—'
-  const minutes = Math.max(0, Math.ceil((cycle.endsAt - ws.now) / 60_000))
-  return minutes ? `~${minutes} min` : 'Finishing'
+  return cycle.endsAt > ws.now ? `~${timeLeft(ws, cycle.endsAt)}` : 'Finishing'
 }
 
 function MachineDetails({ machine }: { machine: Machine }) {
@@ -72,8 +72,8 @@ function MachineDetails({ machine }: { machine: Machine }) {
         back={{ to: branchHref('machines', shop.id), label: 'Machine monitoring' }}
         actions={
           <Button onClick={() => setCreate(true)} variant="secondary">
-            <Wrench size={17} />
-            Create maintenance request
+            <Plus size={17} />
+            Add a problem
           </Button>
         }
       />
@@ -81,11 +81,9 @@ function MachineDetails({ machine }: { machine: Machine }) {
         <div className="op-notice op-notice-warning">
           <AlertTriangle size={19} />
           <div>
-            <strong>Maintenance restriction in effect</strong>
+            <strong>Out of service</strong>
             <p>
-              Verify the repair from the{' '}
-              <Link to={caseHref(restrictions[0].id)}>active maintenance case</Link> before
-              releasing its restriction.
+              Close <Link to={caseHref(restrictions[0].id)}>its report</Link> once it is fixed, and customers can use it again.
             </p>
           </div>
         </div>
@@ -138,7 +136,7 @@ function MachineDetails({ machine }: { machine: Machine }) {
         </Panel>
       </div>
       <Panel className="op-panel">
-        <SectionHeading title="Maintenance history" />
+        <SectionHeading title="Reports" />
         {history.length ? (
           <ul className="op-list">
             {history.map((entry) => (
@@ -154,7 +152,7 @@ function MachineDetails({ machine }: { machine: Machine }) {
             ))}
           </ul>
         ) : (
-          <p className="op-panel-empty">There are no cases for this machine.</p>
+          <p className="op-panel-empty">No reports about this machine.</p>
         )}
       </Panel>
       {create && <CreateCaseDialog machines={[machine]} onClose={() => setCreate(false)} />}
@@ -164,7 +162,7 @@ function MachineDetails({ machine }: { machine: Machine }) {
 
 export function OperatorMachines() {
   const { machineId } = useParams()
-  const { ws, ownerId, machines } = useOperator()
+  const { ws, allBranches, oneShop, machines } = useOperator()
   const filters = useFilters()
   const query = filters.value('q').trim().toLowerCase()
   const type = filters.value('type', 'all')
@@ -186,7 +184,7 @@ export function OperatorMachines() {
   })
 
   if (machineId)
-    return ownedMachine && ws.shops[ownedMachine.shopId]?.ownerId === ownerId ? (
+    return ownedMachine && allBranches.some((shop) => shop.id === ownedMachine.shopId) ? (
       <MachineDetails key={ownedMachine.id} machine={ownedMachine} />
     ) : (
       <OperatorEmpty back="/operator/machines" title="Machine unavailable" />
@@ -196,70 +194,65 @@ export function OperatorMachines() {
     <div className="stack op-page">
       <PageHeader
         title="Machine monitoring"
-        description="See telemetry, current status and maintenance history for your machines."
+        description="Current status and reports for your machines."
       />
       <Panel className="op-panel">
-        <div className="op-filter-grid">
+        <div className="search-tools">
           <TableSearch
             label="Search machines"
             value={filters.value('q')}
             onChange={(value) => filters.set('q', value)}
-            placeholder="Machine or branch"
+            placeholder={oneShop ? 'Machine name' : 'Machine or branch'}
           />
-          <Field label="Machine type">
-            <Select value={type} onChange={(event) => filters.set('type', event.target.value)}>
-              <option value="all">All types</option>
-              <option value="washer">Washer</option>
-              <option value="dryer">Dryer</option>
-            </Select>
-          </Field>
-          <Field label="Status">
-            <Select value={status} onChange={(event) => filters.set('status', event.target.value)}>
-              <option value="all">All statuses</option>
-              {stateOrder.map((state) => (
-                <option key={state} value={state}>
-                  {machineStateLabels[state]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Feed">
-            <Select
+          <FilterButton
+            name="machines"
+            on={[type, status, connection].filter((value) => value !== 'all').length}
+            count={found.length}
+            onClear={() => filters.setAll({ type: '', status: '', connection: '' })}
+          >
+            <Choices
+              label="Machine type"
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'washer', label: 'Washers' },
+                { value: 'dryer', label: 'Dryers' },
+              ]}
+              value={type}
+              onChange={(value) => filters.set('type', value)}
+            />
+            <Choices
+              label="Status"
+              options={[
+                { value: 'all', label: 'All' },
+                ...stateOrder.map((state) => ({ value: state as string, label: machineStateLabels[state] })),
+              ]}
+              value={status}
+              onChange={(value) => filters.set('status', value)}
+            />
+            <Choices
+              label="Feed"
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'online', label: 'Connected' },
+                { value: 'offline', label: 'Offline' },
+              ]}
               value={connection}
-              onChange={(event) => filters.set('connection', event.target.value)}
-            >
-              <option value="all">All feeds</option>
-              <option value="online">Connected</option>
-              <option value="offline">Offline</option>
-            </Select>
-          </Field>
+              onChange={(value) => filters.set('connection', value)}
+            />
+            <Choices
+              label="Show as"
+              options={[
+                { value: 'cards', label: 'Cards' },
+                { value: 'table', label: 'Table' },
+              ]}
+              value={view}
+              onChange={(value) => filters.set('view', value)}
+            />
+          </FilterButton>
         </div>
-        <div className="op-results">
-          <span role="status">
-            {found.length} {found.length === 1 ? 'machine' : 'machines'}
-          </span>
-          <div className="row wrap">
-            <div className="op-view-switch" role="group" aria-label="Machine results view">
-              <Button
-                variant="ghost"
-                aria-pressed={view === 'table'}
-                onClick={() => filters.set('view', 'table')}
-              >
-                Table
-              </Button>
-              <Button
-                variant="ghost"
-                aria-pressed={view === 'cards'}
-                onClick={() => filters.set('view', 'cards')}
-              >
-                Cards
-              </Button>
-            </div>
-            <Button variant="ghost" onClick={filters.clear}>
-              Clear filters
-            </Button>
-          </div>
-        </div>
+        <p className="op-results" role="status">
+          {found.length} {found.length === 1 ? 'machine' : 'machines'}
+        </p>
         {found.length ? (
           view === 'cards' ? (
             <div className="grid-three">
@@ -272,7 +265,8 @@ export function OperatorMachines() {
                     <MachineBadge state={machineState(ws, machine)} />
                   </div>
                   <span>
-                    {ws.shops[machine.shopId]?.name} · {machine.capacityKg} kg
+                    {oneShop ? '' : `${ws.shops[machine.shopId]?.name} · `}
+                    {machine.capacityKg} kg
                   </span>
                   <span className="muted">
                     {machine.id}
@@ -289,7 +283,7 @@ export function OperatorMachines() {
                 <thead>
                   <tr>
                     <th scope="col">Machine</th>
-                    <th scope="col">Branch</th>
+                    {!oneShop && <th scope="col">Branch</th>}
                     <th scope="col">Capacity</th>
                     <th scope="col">Status</th>
                     <th scope="col">Feed</th>
@@ -308,7 +302,7 @@ export function OperatorMachines() {
                           </Link>
                           <span className="op-table-meta">{machine.id}</span>
                         </th>
-                        <td>{ws.shops[machine.shopId]?.name}</td>
+                        {!oneShop && <td>{ws.shops[machine.shopId]?.name}</td>}
                         <td>{machine.capacityKg} kg</td>
                         <td>
                           <MachineBadge state={machineState(ws, machine)} />

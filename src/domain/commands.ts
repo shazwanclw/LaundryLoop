@@ -12,7 +12,7 @@ import {
 } from './queue'
 import { MINUTE, weekly } from './seed'
 import { currentCycle, machineState, scopedNotifications } from './selectors'
-import { moveClock, setDemoTime, setIntegration, simulateMachine } from './simulation'
+import { clockSpeeds, moveClock, setDemoTime, setIntegration, simulateMachine } from './simulation'
 import type { Command, MachineType, Result, Workspace } from './types'
 
 function toggle(list: string[], id: string) {
@@ -169,7 +169,8 @@ function mutate(ws: Workspace, command: Command, ownerId: string): Result {
       return addCase(ws, command, ownerId)
     case 'submit-check':
       return submitCheck(ws, command, ownerId)
-    case 'case-action':
+    case 'close-reports':
+    case 'take-out-of-service':
       return updateCase(ws, command, ownerId)
     case 'join-queue':
     case 'add-queue-guest':
@@ -240,6 +241,10 @@ function mutate(ws: Workspace, command: Command, ownerId: string): Result {
       return accepted()
     case 'set-clock-mode':
       ws.clockMode = command.mode
+      return accepted()
+    case 'set-clock-speed':
+      if (!clockSpeeds.includes(command.speed)) return rejected('Choose one of the listed speeds.')
+      ws.clockSpeed = command.speed
       return accepted()
     case 'set-demo-time':
       setDemoTime(ws, command.preset)

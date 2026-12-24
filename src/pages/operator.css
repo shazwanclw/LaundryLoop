@@ -573,6 +573,7 @@ a.op-list-link:hover strong {
     grid-column: 1/-1;
     grid-row: 2;
   }
+  .op-profile-fields { grid-template-columns: minmax(0, 1fr); }
   .op-all-day {
     grid-column: 2;
     grid-row: 1;

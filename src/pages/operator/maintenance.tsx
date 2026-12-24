@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from 'react'
-import { AlertTriangle, ClipboardCheck, Wrench } from 'lucide-react'
+import { AlertTriangle, Check, ClipboardCheck, Plus } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { reportersOf } from '../../domain/reporters'
+import { openCasesAbout } from '../../domain/maintenance'
+import { reportersOf, reportsOf } from '../../domain/reporters'
 import { issuesFor } from '../../domain/issues'
 import { ageLabel, fmtDate, fmtTime, machineState, subjectLabel } from '../../domain/selectors'
-import type { Command, Machine, MaintenanceCase, Priority } from '../../domain/types'
+import type { Machine, MaintenanceCase, Priority } from '../../domain/types'
 import { Select } from '../../Select'
 import { ActionLink, Button, Dialog, Field, MachineBadge, PageHeader, Panel, SectionHeading } from '../../ui'
+import { useGoBack } from '../../visits'
 import { AttentionChart, peopleText, ReportList } from './reports'
 import {
   activeCase,
@@ -20,23 +22,13 @@ import {
   InlineError,
 } from './shared'
 
+const reportsText = (count: number) => `${count} ${count === 1 ? 'report' : 'reports'}`
+const closeLabel = (count: number) => (count > 1 ? `Close ${count} reports` : 'Close report')
+
 const sourceNames: Record<MaintenanceCase['source'], string> = {
   Customer: 'Customer',
   Operator: 'Staff',
   Telemetry: 'The machine',
-}
-
-type CaseAction = Extract<Command, { type: 'case-action' }>['action']
-
-const caseActions: Record<CaseAction, string> = {
-  investigate: 'Start investigation',
-  confirm: 'Assign repair',
-  restrict: 'Restrict machine',
-  repair: 'Record repair',
-  pass: 'Pass verification',
-  fail: 'Fail verification',
-  unconfirmed: 'Close without repair',
-  duplicate: 'Link duplicate',
 }
 
 export function CreateCaseDialog({
@@ -62,14 +54,14 @@ export function CreateCaseDialog({
       priority: String(fields.get('priority')) as Priority,
     })
     if (!result.ok) return setError(result.error)
-    flash('Maintenance request created.')
+    flash('Problem added.')
     onClose()
     if (result.id) navigate(caseHref(result.id))
   }
   return (
     <Dialog
-      title="Create maintenance request"
-      description="Record an issue for a machine at one of your branches."
+      title="Add a problem"
+      description="For something you or your staff noticed."
       onClose={onClose}
     >
       <form className="stack op-form" onSubmit={submit}>
@@ -118,7 +110,7 @@ export function CreateCaseDialog({
             Cancel
           </Button>
           <Button type="submit" variant="primary">
-            Create request
+            Add problem
           </Button>
         </div>
       </form>
@@ -126,126 +118,81 @@ export function CreateCaseDialog({
   )
 }
 
-function CaseActionDialog({
-  action,
-  entry,
-  onClose,
-}: {
-  action: CaseAction
-  entry: MaintenanceCase
-  onClose: () => void
-}) {
+/** Asks before closing, because it clears every open report about the machine or place. */
+function CloseDialog({ entry, onClose }: { entry: MaintenanceCase; onClose: () => void }) {
+  const { ws, dispatch, flash } = useOperator()
+  const goBack = useGoBack(branchHref('maintenance', entry.shopId))
+  const [error, setError] = useState('')
+  const subject = subjectLabel(ws, entry)
+  const open = openCasesAbout(ws, entry).map((item) => ({ item, reports: reportsOf(ws, item).length }))
+  const total = open.reduce((sum, { reports }) => sum + reports, 0)
+  function close() {
+    const result = dispatch({ type: 'close-reports', caseId: entry.id })
+    if (!result.ok) return setError(result.error)
+    flash(`${subject}: ${total > 1 ? `${reportsText(total)} closed` : 'report closed'}`)
+    goBack()
+  }
+  return (
+    <Dialog
+      title={`${closeLabel(total)} for ${subject}?`}
+      description={`Do this once the problem is fixed.${total ? ' Everyone who reported it will be told.' : ''}${
+        entry.machineId ? ' Customers can use the machine again.' : ''
+      }`}
+      onClose={onClose}
+    >
+      <ul className="closing-list">
+        {open.map(({ item, reports }) => (
+          <li key={item.id}>
+            <strong>{item.category}</strong>
+            <span>{reports ? reportsText(reports) : sourceNames[item.source]}</span>
+          </li>
+        ))}
+      </ul>
+      <InlineError error={error} />
+      <div className="op-form-actions">
+        <Button variant="secondary" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="primary" onClick={close}>
+          {closeLabel(total)}
+        </Button>
+      </div>
+    </Dialog>
+  )
+}
+
+function OutOfServiceDialog({ entry, onClose }: { entry: MaintenanceCase; onClose: () => void }) {
   const { ws, dispatch, flash } = useOperator()
   const [error, setError] = useState('')
-  const duplicateCandidates = Object.values(ws.cases).filter(
-    (candidate) =>
-      candidate.shopId === entry.shopId &&
-      candidate.machineId === entry.machineId &&
-      candidate.place === entry.place &&
-      candidate.id !== entry.id &&
-      candidate.status !== 'duplicate' &&
-      candidate.status !== 'unconfirmed',
-  )
-  const notesRequired = action !== 'investigate' && action !== 'confirm'
-  const detail =
-    action === 'restrict'
-      ? 'The dashboard will show this machine as out of service. Follow your on-site procedure to secure it.'
-      : action === 'fail'
-        ? 'The case goes back to In repair. A restricted machine stays restricted.'
-        : action === 'pass'
-          ? 'The machine passed its test. It goes back into service unless another case still holds it.'
-          : undefined
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const fields = new FormData(event.currentTarget)
-    const result = dispatch({
-      type: 'case-action',
-      caseId: entry.id,
-      action,
-      note: String(fields.get('note') ?? ''),
-      priority: (fields.get('priority') ?? undefined) as Priority | undefined,
-      assignee: fields.get('assignee')?.toString(),
-      linkedCaseId: fields.get('linkedCaseId')?.toString(),
-    })
+  const subject = subjectLabel(ws, entry)
+  function submit() {
+    const result = dispatch({ type: 'take-out-of-service', caseId: entry.id })
     if (!result.ok) return setError(result.error)
-    flash(`Case ${entry.id} updated.`)
+    flash(`${subject} is out of service`)
     onClose()
   }
-
   return (
-    <Dialog title={caseActions[action]} description={detail} onClose={onClose}>
-      <form className="stack op-form" onSubmit={submit}>
-        {action === 'confirm' && (
-          <div className="form-grid">
-            <Field label="Priority">
-              <Select name="priority" defaultValue={entry.priority}>
-                <option value="normal">Normal</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </Select>
-            </Field>
-            <Field label="Assign technician">
-              <input
-                required
-                name="assignee"
-                maxLength={80}
-                defaultValue={entry.assignee}
-                placeholder="e.g. Aina"
-              />
-            </Field>
-          </div>
-        )}
-        {action === 'duplicate' && (
-          <Field label="Existing case">
-            <Select required name="linkedCaseId">
-              <option value="" hidden>
-                Select a case
-              </option>
-              {duplicateCandidates.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.id} · {candidate.category}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
-        <Field
-          label={
-            action === 'restrict'
-              ? 'Restriction reason'
-              : action === 'unconfirmed'
-                ? 'Closure reason'
-                : notesRequired
-                  ? 'Notes'
-                  : 'Notes (optional)'
-          }
-        >
-          <textarea
-            name="note"
-            rows={3}
-            maxLength={650}
-            required={notesRequired}
-            placeholder="Record your observations for the case timeline."
-          />
-        </Field>
-        <InlineError error={error} />
-        <div className="op-form-actions">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" variant={action === 'restrict' ? 'danger' : 'primary'}>
-            {caseActions[action]}
-          </Button>
-        </div>
-      </form>
+    <Dialog
+      title={`Take ${subject} out of service?`}
+      description="Customers will see that they can’t use it until you close the report."
+      onClose={onClose}
+    >
+      <InlineError error={error} />
+      <div className="op-form-actions">
+        <Button variant="secondary" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="danger" onClick={submit}>
+          Take out of service
+        </Button>
+      </div>
     </Dialog>
   )
 }
 
 function CaseDetails({ entry }: { entry: MaintenanceCase }) {
   const { ws } = useOperator()
-  const [action, setAction] = useState<CaseAction | null>(null)
+  const [action, setAction] = useState<'close' | 'out-of-service' | null>(null)
   const shop = ws.shops[entry.shopId]
   const machine = entry.machineId ? ws.machines[entry.machineId] : undefined
   const people = reportersOf(ws, entry)
@@ -258,10 +205,9 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
         item.id !== entry.id,
     )
     .sort((a, b) => b.createdAt - a.createdAt)
-  const canRestrict = machine && activeCase(entry) && entry.restrictedSince === undefined
-  const related = history.some(
-    (item) => item.status !== 'duplicate' && item.status !== 'unconfirmed',
-  )
+  const open = openCasesAbout(ws, entry)
+  const total = open.reduce((sum, item) => sum + reportsOf(ws, item).length, 0)
+  const out = machine && machineState(ws, machine) === 'out-of-service'
 
   return (
     <div className="stack op-page">
@@ -269,23 +215,20 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
         title={subjectLabel(ws, entry)}
         description={`${entry.category} · ${shop.name}`}
         eyebrow={`Case ${entry.id}`}
-        back={{ to: branchHref('maintenance', shop.id), label: 'Reports and repairs' }}
+        back={{ to: branchHref('maintenance', shop.id), label: 'Reports' }}
         actions={
           <div className="row wrap">
-            <PriorityBadge priority={entry.priority} />
+            {activeCase(entry) && entry.priority !== 'normal' && <PriorityBadge priority={entry.priority} />}
             <CaseBadge status={entry.status} />
           </div>
         }
       />
-      {entry.restrictedSince !== undefined && (
+      {activeCase(entry) && out && (
         <div className="op-notice op-notice-warning">
           <AlertTriangle size={19} />
           <div>
-            <strong>Machine restricted</strong>
-            <p>
-              Restriction logged at {fmtTime(entry.restrictedSince)}. A passed verification releases
-              this case’s restriction.
-            </p>
+            <strong>Out of service</strong>
+            <p>Customers can use {machine.label} again when you close the report.</p>
           </div>
         </div>
       )}
@@ -304,17 +247,11 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
                 <dt>Reported by</dt>
                 <dd>{people.length ? peopleText(people.length) : sourceNames[entry.source]}</dd>
               </div>
-              <div>
-                <dt>Assigned technician</dt>
-                <dd>{entry.assignee || 'Unassigned'}</dd>
-              </div>
-              {entry.linkedCaseId && (
+              {entry.closedAt !== undefined && (
                 <div>
-                  <dt>Linked case</dt>
+                  <dt>Closed</dt>
                   <dd>
-                    <Link className="op-text-link" to={caseHref(entry.linkedCaseId)}>
-                      {entry.linkedCaseId}
-                    </Link>
+                    {fmtDate(entry.closedAt)} · {fmtTime(entry.closedAt)}
                   </dd>
                 </div>
               )}
@@ -322,67 +259,29 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
           </Panel>
         </div>
         <div className="stack">
-          <Panel className="op-panel">
-            <SectionHeading title="Next action" />
-            <div className="op-action-stack">
-              {entry.status === 'pending' && (
-                <Button variant="primary" onClick={() => setAction('investigate')}>
-                  {caseActions.investigate}
+          {activeCase(entry) && (
+            <Panel className="op-panel">
+              <SectionHeading title="Is it fixed?" />
+              <div className="op-action-stack">
+                <Button variant="primary" onClick={() => setAction('close')}>
+                  <Check size={17} aria-hidden="true" />
+                  {closeLabel(total)}
                 </Button>
-              )}
-              {entry.status === 'investigating' && (
-                <>
-                  <Button variant="primary" onClick={() => setAction('confirm')}>
-                    {caseActions.confirm}
+                {machine && (
+                  <ActionLink to={`/operator/checks/new?branch=${encodeURIComponent(shop.id)}`} variant="secondary">
+                    <ClipboardCheck size={16} aria-hidden="true" />
+                    Check it at the shop
+                  </ActionLink>
+                )}
+                {machine && !out && (
+                  <Button variant="secondary" onClick={() => setAction('out-of-service')}>
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    Take out of service
                   </Button>
-                  {entry.restrictedSince === undefined && (
-                    <>
-                      <Button variant="secondary" onClick={() => setAction('unconfirmed')}>
-                        {caseActions.unconfirmed}
-                      </Button>
-                      {related && (
-                        <Button variant="secondary" onClick={() => setAction('duplicate')}>
-                          {caseActions.duplicate}
-                        </Button>
-                      )}
-                    </>
-                  )}
-                </>
-              )}
-              {entry.status === 'progress' && (
-                <Button variant="primary" onClick={() => setAction('repair')}>
-                  {caseActions.repair}
-                </Button>
-              )}
-              {entry.status === 'verification' && (
-                <>
-                  <Button variant="primary" onClick={() => setAction('pass')}>
-                    {caseActions.pass}
-                  </Button>
-                  <Button variant="secondary" onClick={() => setAction('fail')}>
-                    {caseActions.fail}
-                  </Button>
-                </>
-              )}
-              {canRestrict && (
-                <Button variant="secondary" onClick={() => setAction('restrict')}>
-                  <AlertTriangle size={16} />
-                  {caseActions.restrict}
-                </Button>
-              )}
-              {machine && ['pending', 'investigating'].includes(entry.status) && (
-                <ActionLink to={`/operator/checks/new?branch=${encodeURIComponent(shop.id)}`} variant="secondary">
-                  <ClipboardCheck size={16} aria-hidden="true" />
-                  Check it at the shop
-                </ActionLink>
-              )}
-              {!activeCase(entry) && (
-                <p className="op-panel-empty">
-                  This case is closed. Its history remains available here.
-                </p>
-              )}
-            </div>
-          </Panel>
+                )}
+              </div>
+            </Panel>
+          )}
           {machine && (
             <Panel className="op-panel">
               <SectionHeading
@@ -450,7 +349,7 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
         </Panel>
       )}
       <Panel className="op-panel">
-        <SectionHeading title="Case timeline" />
+        <SectionHeading title="History" />
         <ol className="op-timeline">
           {entry.timeline
             .slice()
@@ -475,32 +374,33 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
             ))}
         </ol>
       </Panel>
-      {action && <CaseActionDialog action={action} entry={entry} onClose={() => setAction(null)} />}
+      {action === 'close' && <CloseDialog entry={entry} onClose={() => setAction(null)} />}
+      {action === 'out-of-service' && <OutOfServiceDialog entry={entry} onClose={() => setAction(null)} />}
     </div>
   )
 }
 
 export function OperatorMaintenance() {
   const { caseId } = useParams()
-  const { ws, ownerId, cases, machines } = useOperator()
+  const { ws, allBranches, oneShop, cases, machines } = useOperator()
   const [create, setCreate] = useState(false)
   const entry = caseId ? ws.cases[caseId] : undefined
   if (caseId)
-    return entry && ws.shops[entry.shopId]?.ownerId === ownerId ? (
+    return entry && allBranches.some((shop) => shop.id === entry.shopId) ? (
       <CaseDetails key={entry.id} entry={entry} />
     ) : (
-      <OperatorEmpty back="/operator/maintenance" title="Maintenance case unavailable" />
+      <OperatorEmpty back="/operator/maintenance" title="Report unavailable" />
     )
 
   return (
     <div className="stack op-page">
       <PageHeader
-        title="Reports and repairs"
-        description="Customer reports and repair jobs at your shops."
+        title="Reports"
+        description={`Problems at your ${oneShop ? 'shop' : 'shops'}. Close a report once it’s fixed.`}
         actions={
           <Button onClick={() => setCreate(true)} disabled={!machines.length}>
-            <Wrench size={17} />
-            Create request
+            <Plus size={17} />
+            Add a problem
           </Button>
         }
       />
