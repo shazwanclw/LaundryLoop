@@ -13,7 +13,7 @@
   .menu-button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-left: -10px; padding: 0; border: 0; border-radius: 50%; color: inherit; background: transparent; }
   .topbar { justify-content: flex-start; gap: 6px; }
   .topbar-actions { margin-left: auto; }
-  .mobile-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .mobile-nav { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 
   .nav-drawer { width: min(312px, 84vw); height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
   .nav-drawer .dialog-content { display: flex; flex-direction: column; min-height: 100%; padding: calc(28px + env(safe-area-inset-top, 0px)) 0 calc(20px + env(safe-area-inset-bottom, 0px)); }
@@ -163,6 +163,7 @@
   .right-now-text span { color: #d6e0f4; }
   .right-now-item > svg { color: #fff; }
   .right-now-icon { border-radius: 50%; background: #ffffff1f; color: #fff; }
+  .right-now-alerts { background: #fff; }
   .right-now-done .right-now-icon { background: #fff; color: var(--free); }
 
   /* Covers: the blue top of every main page. The top bar joins it, so both read as one block. */
@@ -299,7 +300,7 @@
   /* Notification choices */
   .settings-link { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; margin-top: 4px; padding: 16px; border-radius: 18px; background: var(--brand-tint); }
   .settings-link > svg:first-child { color: var(--brand); }
-  .notification-choices li label { min-height: 84px; }
+  .notification-choices li > :is(label, div) { min-height: 84px; }
 
   /* Places */
   .shop-results, .shop-results:not(.map-results) { display: grid; gap: 36px; }
@@ -325,9 +326,24 @@
   .place-head p { margin-top: 1px; color: var(--muted); font-size: .9rem; line-height: 1.4; }
   .place-facts { display: contents; }
   .place-facts > :is(h3, p) { grid-column: 1; }
-  .place-facts > .free-line { grid-column: 1 / -1; }
-  .place-facts strong { color: var(--ink); font-weight: 700; }
   .place-open { position: relative; z-index: 1; grid-area: 1 / 2 / span 3; align-self: start; display: grid; place-items: center; min-height: 44px; padding-inline: 16px; border: 1px solid #cdd4e2; border-radius: 99px; background: #fff; font-size: .88rem; font-weight: 650; }
+  .free-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .free-tiles li { --tone: #1d3fd0; --tone-end: #3f66f0; display: flex; align-items: center; gap: 9px; min-width: 0; padding: 10px; border-radius: 14px; background: #eef2ff; }
+  .free-tiles li[data-kind='dryer'] { --tone: #1f86f2; --tone-end: #59b0ff; background: #eaf5ff; }
+  .free-tiles li[data-free='false'] { --tone: #77829a; --tone-end: #919bb0; background: #f2f4f8; }
+  .free-tiles li:only-child { grid-column: 1 / -1; }
+  .free-tiles .glance-icon { flex: none; width: 34px; height: 34px; }
+  .free-tiles p { flex: 1; min-width: 0; color: var(--muted); font-size: .84rem; line-height: 1.35; font-variant-numeric: tabular-nums; }
+  .free-tiles :is(strong, span) { white-space: nowrap; }
+  .free-tiles strong { display: block; color: var(--ink); font-size: .92rem; font-weight: 720; }
+  .free-tiles li:only-child p { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  @media (max-width: 379px) {
+    .free-tiles li { gap: 7px; padding: 9px 8px; }
+    .free-tiles .glance-icon { width: 28px; height: 28px; }
+    .free-tiles strong { font-size: .88rem; }
+  }
+  /* The narrowest phones keep the words and drop the picture */
+  @media (max-width: 349px) { .free-tiles li:not(:only-child) .glance-icon { display: none; } .free-tiles li { padding-inline: 12px; } }
 
   /* Find and drop-off lists */
   .browse-page .page-heading { flex-flow: row nowrap; align-items: center; justify-content: space-between; }
@@ -491,6 +507,8 @@
     .activity-ticket-actions .button-secondary { border-color: #fff; }
     .activity-callout { border-radius: 14px; color: var(--ink); background: var(--wash); }
     .activity-form { gap: 20px; }
+    .activity-filter-bar { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
+    .activity-filter-bar > * { min-width: 0; }
     .activity-form-actions > .button { flex: 1; min-height: 52px; }
     .activity-form-grid { gap: 18px; }
 

@@ -1,5 +1,6 @@
-import { addReport, updateCase } from './maintenance'
-import { laundryOf, onList } from './activity'
+import { submitCheck } from './checks'
+import { addCase, addReport, updateCase } from './maintenance'
+import { alertSettings, laundryOf, onList, reminderChoices } from './activity'
 import { accepted, nextId, notify, rejected } from './mutations'
 import {
   advanceOrder,
@@ -41,17 +42,34 @@ function addLaundry(ws: Workspace, machineId: string): Result {
 
 function setLaundryAlerts(ws: Workspace, command: Extract<Command, { type: 'laundry-alerts' }>): Result {
   const item = ws.tracking[command.id]
-  const { alerts, remindBefore, remindIn } = command
+  const { alerts, remindIn } = command
   if (!item || !onList(ws, item)) return rejected('This machine is no longer in My Laundry.')
-  if (remindBefore !== undefined && (!Number.isInteger(remindBefore) || remindBefore < 0 || remindBefore > 60))
-    return rejected('Choose a reminder up to 60 minutes before the end.')
   if (remindIn != null && (!Number.isInteger(remindIn) || remindIn < 1 || remindIn > 180))
     return rejected('Enter a reminder from 1 to 180 minutes.')
   if (alerts !== undefined) item.alerts = alerts
-  if (remindBefore !== undefined) item.remindBefore = remindBefore
   if (remindIn === null) delete item.remindAt
   else if (remindIn !== undefined) item.remindAt = ws.now + remindIn * MINUTE
   return accepted(item.id)
+}
+
+function saveAlertSettings(
+  ws: Workspace,
+  { settings, laundryId }: Extract<Command, { type: 'save-alert-settings' }>,
+): Result {
+  const { push, sound } = settings
+  const reminders = reminderChoices.filter((minutes) => settings.reminders.includes(minutes))
+  if (reminders.length !== new Set(settings.reminders).size)
+    return rejected('Choose from 20, 15, 10 or 5 minutes before the end.')
+  if (laundryId !== undefined) {
+    const item = ws.tracking[laundryId]
+    if (!item || !onList(ws, item)) return rejected('This machine is no longer in My Laundry.')
+    Object.assign(item, { reminders, push, sound })
+    return accepted(item.id)
+  }
+  // Laundry already on the list keeps what it had. The new choices are for laundry added later.
+  for (const item of Object.values(ws.tracking)) if (onList(ws, item)) Object.assign(item, alertSettings(ws, item))
+  Object.assign(ws.preferences, { reminders, push, sound })
+  return accepted()
 }
 
 function onboard(ws: Workspace, command: Extract<Command, { type: 'onboard-shop' }>): Result {
@@ -146,8 +164,11 @@ function mutate(ws: Workspace, command: Command, ownerId: string): Result {
       return accepted(item.id)
     }
     case 'submit-report':
+      return addReport(ws, command)
     case 'create-case':
-      return addReport(ws, command, ownerId)
+      return addCase(ws, command, ownerId)
+    case 'submit-check':
+      return submitCheck(ws, command, ownerId)
     case 'case-action':
       return updateCase(ws, command, ownerId)
     case 'join-queue':
@@ -203,6 +224,8 @@ function mutate(ws: Workspace, command: Command, ownerId: string): Result {
       ws.preferences = { ...command.preferences, displayName: name }
       return accepted()
     }
+    case 'save-alert-settings':
+      return saveAlertSettings(ws, command)
     case 'read-notification':
     case 'read-all': {
       for (const item of scopedNotifications(ws, command.role, ownerId)) {
@@ -241,6 +264,7 @@ function mutate(ws: Workspace, command: Command, ownerId: string): Result {
 function announceFree(before: Workspace, ws: Workspace) {
   for (const id of ws.follows) {
     const machine = ws.machines[id]
+    const { push, sound } = alertSettings(ws, laundryOf(ws, machine))
     if (machineState(ws, machine) !== 'available' || machineState(before, before.machines[id]) === 'available') continue
     notify(ws, {
       id: `available:${id}:${ws.now}`,
@@ -250,6 +274,8 @@ function announceFree(before: Workspace, ws: Workspace) {
       title: `${machine.label} is available`,
       body: `${ws.shops[machine.shopId].name} · ${machine.capacityKg} kg`,
       href: `/customer/laundromats/${machine.shopId}/machines/${id}`,
+      push,
+      sound,
     })
     ws.follows = ws.follows.filter((item) => item !== id)
   }

@@ -20,7 +20,8 @@ import {
   UsersRound,
   WashingMachine,
   Wifi,
-  Wrench,
+  ClipboardCheck,
+  Flag,
   X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -31,6 +32,7 @@ import { customerActivity } from './domain/activity'
 import { ageLabel, fmtTime, ownedShops, scopedNotifications } from './domain/selectors'
 import type { Category, Role } from './domain/types'
 import { Compare, CustomerOverview, Explore, ShopDetail } from './pages/Discovery'
+import { useDelivery } from './delivery'
 import { NotificationSettings } from './pages/NotificationSettings'
 import { canRunAutomaticClock, useWorkspace } from './store'
 import { CloudSaveStatus } from './team/CloudPersistence'
@@ -57,9 +59,12 @@ const DropOffDetail = lazyPage(activity, 'DropOffDetail')
 const DropOffServices = lazyPage(activity, 'DropOffServices')
 const MyLaundry = lazyPage(activity, 'MyLaundry')
 const MyQueue = lazyPage(activity, 'MyQueue')
-const NewReport = lazyPage(activity, 'NewReport')
+const NewReport = lazyPage(() => import('./pages/ReportForm'), 'NewReport')
 const Reports = lazyPage(activity, 'Reports')
 const OperatorBranches = lazyPage(operator, 'OperatorBranches')
+const OperatorChecks = lazyPage(operator, 'OperatorChecks')
+const OperatorNewCheck = lazyPage(operator, 'OperatorNewCheck')
+const OperatorCheckDetail = lazyPage(operator, 'OperatorCheckDetail')
 const OperatorHours = lazyPage(operator, 'OperatorHours')
 const OperatorIntegrations = lazyPage(operator, 'OperatorIntegrations')
 const OperatorMachines = lazyPage(operator, 'OperatorMachines')
@@ -117,7 +122,8 @@ const menus: Record<Role, { label: string; items: NavItem[] }[]> = {
       items: [
         { label: 'Overview', route: 'overview', icon: House },
         { label: 'Machines', route: 'machines', icon: WashingMachine },
-        { label: 'Maintenance', route: 'maintenance', icon: Wrench },
+        { label: 'Reports and repairs', route: 'maintenance', icon: Flag },
+        { label: 'Machine check', route: 'checks', icon: ClipboardCheck },
         { label: 'Counter queue', route: 'queues', icon: ListOrdered },
         { label: 'Drop-off orders', route: 'drop-off-orders', icon: PackageCheck },
         { label: 'Usage analytics', route: 'analytics', icon: ChartNoAxesCombined },
@@ -150,7 +156,7 @@ const menus: Record<Role, { label: string; items: NavItem[] }[]> = {
 }
 const roleLabels: Record<Role, string> = {
   customer: 'Customer',
-  operator: 'Operator',
+  operator: 'Business owner',
   admin: 'Administrator',
 }
 const categoryLabels: Record<Category, string> = {
@@ -218,13 +224,14 @@ function Notifications({ role }: { role: Role }) {
         <>
           {role === 'customer' && (
             <ActionLink to="/customer/notifications/customise">
-              <SlidersHorizontal size={17} aria-hidden="true" />
-              Customise
+              Customise notifications
             </ActionLink>
           )}
-          <Button onClick={() => dispatch({ type: 'read-all', role })} disabled={!unread}>
-            Mark all as read
-          </Button>
+          {(unread > 0 || role !== 'customer') && (
+            <Button onClick={() => dispatch({ type: 'read-all', role })} disabled={!unread}>
+              Mark all read
+            </Button>
+          )}
         </>
       }
     />
@@ -319,7 +326,7 @@ function CustomerSettings() {
         <Bell size={21} aria-hidden="true" />
         <span>
           <strong>Customise notifications</strong>
-          <small>Choose which ones you get and how early</small>
+          <small>Reminder times, device pop-ups, sound and types</small>
         </span>
         <ChevronRight size={20} aria-hidden="true" />
       </Link>
@@ -424,6 +431,9 @@ function AppRoutes({ role }: { role: Role }) {
       <Route path="/operator/overview" element={<OperatorOverview />} />
       <Route path="/operator/machines/:machineId?" element={<OperatorMachines />} />
       <Route path="/operator/maintenance/:caseId?" element={<OperatorMaintenance />} />
+      <Route path="/operator/checks" element={<OperatorChecks />} />
+      <Route path="/operator/checks/new" element={<OperatorNewCheck />} />
+      <Route path="/operator/checks/:checkId" element={<OperatorCheckDetail />} />
       <Route path="/operator/queues" element={<OperatorQueues />} />
       <Route path="/operator/drop-off-orders" element={<OperatorOrders />} />
       <Route path="/operator/analytics" element={<OperatorAnalytics />} />
@@ -477,7 +487,8 @@ const mobileRoutes: Record<Role, NavItem[]> = {
   operator: [
     { label: 'Home', route: 'overview', icon: House },
     { label: 'Machines', route: 'machines', icon: WashingMachine },
-    { label: 'Repairs', route: 'maintenance', icon: Wrench },
+    { label: 'Reports', route: 'maintenance', icon: Flag },
+    { label: 'Check', route: 'checks', icon: ClipboardCheck },
     { label: 'Queues', route: 'queues', icon: ListOrdered },
   ],
   admin: [
@@ -508,6 +519,7 @@ export function App() {
   const [helpOpen, setHelpOpen] = useState(false)
   const main = useRef<HTMLElement>(null)
   useRememberedScroll()
+  useDelivery(role)
   const recent = useRef<Record<Role, string>>({
     customer: '/customer/overview',
     operator: '/operator/overview',
@@ -543,7 +555,7 @@ export function App() {
 
   useEffect(() => {
     if (!toast) return
-    const timer = window.setTimeout(dismissToast, 4400)
+    const timer = window.setTimeout(dismissToast, toast.tone === 'alert' ? 8000 : 4400)
     return () => window.clearTimeout(timer)
   }, [toast, dismissToast])
 
@@ -662,7 +674,7 @@ export function App() {
                 value={ownerId}
                 onChange={(event) => {
                   setOwner(event.target.value)
-                  if (/\/(machines|maintenance)\//.test(location.pathname))
+                  if (/\/(machines|maintenance|checks)\//.test(location.pathname))
                     navigate('/operator/overview')
                   else if (location.search) navigate(location.pathname, { replace: true })
                 }}
@@ -683,7 +695,7 @@ export function App() {
                 onChange={(event) => {
                   setBranch(event.target.value)
                   const search = new URLSearchParams(location.search)
-                  for (const key of ['branch', 'feed', 'order']) search.delete(key)
+                  for (const key of ['branch', 'feed', 'order', 'about']) search.delete(key)
                   if (search.toString() !== location.search.slice(1))
                     navigate(
                       { pathname: location.pathname, search: search.toString() },
@@ -815,8 +827,23 @@ export function App() {
       )}
       {toast && (
         <div className={`toast toast-${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
-          {toast.tone === 'success' ? <CircleCheck size={21} /> : <CircleAlert size={21} />}
-          <span>{toast.message}</span>
+          {toast.tone === 'success' ? (
+            <CircleCheck size={21} aria-hidden="true" />
+          ) : toast.tone === 'alert' ? (
+            <Bell size={21} aria-hidden="true" />
+          ) : (
+            <CircleAlert size={21} aria-hidden="true" />
+          )}
+          <span>
+            {toast.href ? (
+              <Link to={toast.href} onClick={dismissToast}>
+                {toast.message}
+              </Link>
+            ) : (
+              toast.message
+            )}
+            {toast.detail && <small>{toast.detail}</small>}
+          </span>
           <button type="button" aria-label="Dismiss notification" onClick={dismissToast}>
             <X size={18} />
           </button>

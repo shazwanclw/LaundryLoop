@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   ArrowRight,
+  BellRing,
   Check,
   ChevronDown,
   ChevronRight,
@@ -15,6 +16,7 @@ import {
   Map as MapIcon,
   MapPin,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   UsersRound,
   WalletCards,
@@ -27,6 +29,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { analyticsDate, buildUsageAnalytics, earliestHistoryDate, hourLabel } from '../domain/analytics'
+import { checkedWhen, checkStatus } from '../domain/checks'
 import { customerActivity, laundryTimer, linkedReportCase } from '../domain/activity'
 import {
   ageLabel,
@@ -45,6 +48,7 @@ import {
   shopAvailability,
   shopHref,
   shopMachines,
+  subjectLabel,
 } from '../domain/selectors'
 import type { BrowseFilters } from '../domain/selectors'
 import type { Machine, Shop, Workspace } from '../domain/types'
@@ -102,23 +106,38 @@ function useShopDemand(ws: Workspace, shopId: string, day = 'all') {
   return { usage, peak, quiet: quiet?.utilization !== peak?.utilization ? quiet : undefined }
 }
 
-/** How many machines of one kind are free and what they cost, in one short line. */
-function FreeLine({ ws, shop, type }: { ws: Workspace; shop: Shop; type: 'washer' | 'dryer' }) {
-  const machines = shopMachines(ws, shop.id).filter((machine) => machine.type === type)
-  if (!machines.length) return null
-  const { free, total } = shopAvailability(ws, shop)[type]
-  const price = money(Math.min(...machines.map((machine) => machine.price)))
+/** Two small tiles: how many washers and dryers are free, and the lowest price of each. */
+function FreeTiles({ ws, shop, only }: { ws: Workspace; shop: Shop; only?: BrowseFilters['type'] }) {
+  const { open } = getHoursInfo(shop.hours, ws.now)
+  const tiles = (['washer', 'dryer'] as const)
+    .filter((type) => !only || only === 'any' || only === type)
+    .map((type) => ({ type, machines: shopMachines(ws, shop.id).filter((machine) => machine.type === type) }))
+    .filter(({ machines }) => machines.length)
   return (
-    <p className="free-line">
-      {getHoursInfo(shop.hours, ws.now).open ? (
-        <>
-          <strong>{free}</strong> of {total} {plural(total, type)} free
-        </>
-      ) : (
-        `${total} ${plural(total, type)}`
-      )}
-      , from {price}
-    </p>
+    <ul className="free-tiles">
+      {tiles.map(({ type, machines }) => {
+        const states = machines.map((machine) => machineState(ws, machine))
+        // Closed shops and stopped feeds have no live count, so the tile only says what is there.
+        const live = open && states.some((state) => state !== 'unknown')
+        const free = live ? states.filter((state) => state === 'available').length : 0
+        const count = live ? free : machines.length
+        const Icon = type === 'washer' ? WashingMachine : Wind
+        return (
+          <li key={type} data-kind={type} data-free={free > 0}>
+            <span className="glance-icon">
+              <Icon size={17} strokeWidth={2.1} aria-hidden="true" />
+            </span>
+            <p>
+              <strong>
+                {count} {plural(count, type)}
+                {live && ' free'}
+              </strong>{' '}
+              <span>from {money(Math.min(...machines.map((machine) => machine.price)))}</span>
+            </p>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -256,16 +275,12 @@ function ShopCard({
                 ? `${matchCount} ${plural(matchCount, 'machine')} ${matchCount === 1 ? 'matches' : 'match'}`
                 : quiet && `Quietest ${timeRange(quiet.hour)}`}
             </p>
-            {(['washer', 'dryer'] as const)
-              .filter((type) => !machineFilters?.type || machineFilters.type === 'any' || machineFilters.type === type)
-              .map((type) => (
-                <FreeLine key={type} ws={ws} shop={shop} type={type} />
-              ))}
           </div>
           <Link className="place-open" to={destination}>
             {query.size ? 'View machines' : 'View shop'}
           </Link>
         </div>
+        <FreeTiles ws={ws} shop={shop} only={machineFilters?.type} />
       </article>
     )
   }
@@ -365,7 +380,16 @@ const minutesLeft = (ms: number) => `${Math.max(1, Math.ceil(ms / 60_000))} min 
 /** The customer's laundry in progress, so every task can be picked up again from Home. */
 function RightNow({ ws }: { ws: Workspace }) {
   const { running, finished, ticket, openReports } = customerActivity(ws)
-  const items: { key: string; to: string; icon: LucideIcon; title: string; detail: string; done?: boolean }[] = []
+  const items: {
+    key: string
+    to: string
+    icon: LucideIcon
+    title: string
+    detail: string
+    done?: boolean
+    /** Running laundry can be customised from here. */
+    laundryId?: string
+  }[] = []
   for (const session of finished) {
     const machine = ws.machines[session.machineId]
     if (!machine) continue
@@ -393,6 +417,7 @@ function RightNow({ ws }: { ws: Workspace }) {
       icon: machine.type === 'dryer' ? Wind : WashingMachine,
       title: machine.label,
       detail: `${status} · ${ws.shops[machine.shopId].name}`,
+      laundryId: session.id,
     })
   }
   if (ticket) {
@@ -418,7 +443,7 @@ function RightNow({ ws }: { ws: Workspace }) {
       to: `/customer/reports/${encodeURIComponent(report.id)}`,
       icon: CircleAlert,
       title: `Report ${report.id}`,
-      detail: `${caseStatusLabels[status]} · ${ws.machines[report.machineId]?.label ?? report.category}`,
+      detail: `${caseStatusLabels[status]} · ${subjectLabel(ws, report)}`,
     })
   }
   if (!items.length) return null
@@ -426,7 +451,7 @@ function RightNow({ ws }: { ws: Workspace }) {
     <section className="right-now" aria-labelledby="right-now-title">
       <h2 id="right-now-title">Right now</h2>
       <ul className="right-now-list">
-        {items.map(({ key, to, icon: Icon, title, detail, done }) => (
+        {items.map(({ key, to, icon: Icon, title, detail, done, laundryId }) => (
           <li key={key}>
             <Link to={to} className={`right-now-item${done ? ' right-now-done' : ''}`}>
               <span className="right-now-icon">
@@ -436,8 +461,17 @@ function RightNow({ ws }: { ws: Workspace }) {
                 <strong>{title}</strong>
                 <span>{detail}</span>
               </span>
-              <ArrowRight size={16} aria-hidden="true" />
+              {!laundryId && <ArrowRight size={16} aria-hidden="true" />}
             </Link>
+            {laundryId && (
+              <Link
+                className="right-now-alerts"
+                to={`/customer/notifications/customise?laundry=${encodeURIComponent(laundryId)}`}
+                aria-label={`Customise notifications for ${title}`}
+              >
+                <BellRing size={19} aria-hidden="true" />
+              </Link>
+            )}
           </li>
         ))}
       </ul>
@@ -1544,6 +1578,18 @@ function MachineFilter({
   )
 }
 
+/** When the shop's own staff last looked at every machine. */
+function ShopChecked({ ws, shopId }: { ws: Workspace; shopId: string }) {
+  const { last } = checkStatus(ws, shopId)
+  if (!last) return null
+  return (
+    <p className="shop-checked">
+      <ShieldCheck size={18} aria-hidden="true" />
+      Machines checked by the shop {checkedWhen(ws.now, last.date)}
+    </p>
+  )
+}
+
 export function ShopDetail() {
   const { shopId = '' } = useParams()
   const ws = useWorkspace((state) => state.ws)
@@ -1632,6 +1678,7 @@ export function ShopDetail() {
               <Badge tone={hours.open ? 'green' : 'amber'}>{hours.label}</Badge>
               {!feed.connected && <span>Updates stopped {ageLabel(ws.now, feed.lastSeen)}</span>}
             </p>
+            <ShopChecked ws={ws} shopId={shop.id} />
             <div className="pill-actions">
               <Button onClick={() => setDirections(true)}>
                 <LocateFixed size={17} aria-hidden="true" />
@@ -1719,6 +1766,7 @@ export function ShopDetail() {
               <strong>Payment at the shop</strong> · {shop.payments.join(', ')}
             </p>
             <p className="muted">{shop.amenities.join(' · ')}</p>
+            {!phone && <ShopChecked ws={ws} shopId={shop.id} />}
           </Panel>
           {shop.counter && (
             <Panel className="shop-counter">

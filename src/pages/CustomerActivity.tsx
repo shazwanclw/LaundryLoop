@@ -2,7 +2,6 @@ import {
   AlarmClock,
   ArrowRight,
   BellRing,
-  Camera,
   Check,
   ChevronRight,
   CircleAlert,
@@ -17,7 +16,7 @@ import {
   WashingMachine,
   Wind,
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ageLabel,
@@ -32,6 +31,7 @@ import {
   getQueueInfo,
   getTicketProgress,
   isActiveTicket,
+  isMine,
   machineHref,
   machineState,
   minutesLabel,
@@ -40,6 +40,7 @@ import {
   orderStatusLabels,
   shopHref,
   shopMachines,
+  subjectLabel,
   ticketStatusLabels,
 } from '../domain/selectors'
 import type {
@@ -56,7 +57,17 @@ import type {
   WeeklyHours,
   Workspace,
 } from '../domain/types'
-import { customerActivity, laundryOf, laundryTimer, linkedReportCase } from '../domain/activity'
+import {
+  alertSettings,
+  customerActivity,
+  laundryOf,
+  laundryTimer,
+  linkedReportCase,
+  remindersText,
+  upcomingAlerts,
+  type UpcomingAlert,
+} from '../domain/activity'
+import { checkedWhen, machineCheck } from '../domain/checks'
 import { useWorkspace } from '../store'
 import { Select } from '../Select'
 import {
@@ -78,7 +89,7 @@ import {
   SectionHeading,
   useMediaQuery,
 } from '../ui'
-import { BackLink, cameBack, useKept } from '../visits'
+import { cameBack, useKept } from '../visits'
 import { useRememberShop } from '../recentShops'
 import { shopPhoto } from '../shopPhoto'
 import './activity.css'
@@ -180,6 +191,7 @@ export function CustomerMachine() {
   const myReport = customerActivity(ws).openReports.find((report) => report.machineId === machine.id)
   const myReportStatus = myReport ? (linkedReportCase(ws, myReport).current?.status ?? 'pending') : undefined
   const updateTime = observedAt(ws, machine)
+  const checked = machineCheck(ws, machine)
   const opening = getHoursInfo(shop.hours, ws.now)
   const description =
     state === 'available' && !opening.open
@@ -254,6 +266,15 @@ export function CustomerMachine() {
                 <dt>Last observed</dt>
                 <dd>{ageLabel(ws.now, updateTime)}</dd>
               </div>
+              {checked && (
+                <div>
+                  <dt>Checked by the shop</dt>
+                  <dd>
+                    {checked.result.ok ? (state === 'out-of-service' ? 'Last ' : 'Working ') : 'Problem found '}
+                    {checkedWhen(ws.now, checked.check.date)}
+                  </dd>
+                </div>
+              )}
             </dl>
           </div>
         </Panel>
@@ -299,41 +320,28 @@ const laundryStatus: Record<MachineState, string> = {
   unknown: 'We can’t check this machine right now.',
 }
 
-/** What the reminder row says is set, in a few words. */
-function reminderSummary(item: Tracking, lead: number) {
-  const parts = []
-  if (lead) parts.push(`${lead} min before the end`)
-  if (item.remindAt !== undefined) parts.push(`at ${fmtTime(item.remindAt)}`)
-  if (item.kind === 'reminder' && item.completedAt === undefined) parts.push(`at ${fmtTime(item.endsAt)}`)
-  return parts.length ? parts.join(', ').replace(/^at/, 'At') : 'Off'
+/** When the reminder at a picked time goes off. */
+function pickedReminder(item: Tracking) {
+  if (item.remindAt !== undefined) return `At ${fmtTime(item.remindAt)}`
+  return item.kind === 'reminder' && item.completedAt === undefined ? `At ${fmtTime(item.endsAt)}` : 'Off'
 }
 
-const remindChoices = [
-  { value: 0, label: 'Off' },
-  { value: 5, label: '5 min' },
-  { value: 10, label: '10 min' },
-  { value: 15, label: '15 min' },
-] as const
-
-/** One item's reminders: before the cycle ends, and at a time the customer picks. */
-function ReminderSheet({ item, lead, onClose }: { item: Tracking; lead: number; onClose: () => void }) {
+/** A reminder at a time the customer picks, for any machine. Reminders before the end have their own page. */
+function ReminderSheet({ item, onClose }: { item: Tracking; onClose: () => void }) {
   const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
   const flash = useWorkspace((state) => state.flash)
   const machine = ws.machines[item.machineId]
   const set = item.remindAt === undefined ? '' : String(Math.max(1, Math.ceil((item.remindAt - ws.now) / ONE_MINUTE)))
-  const [before, setBefore] = useState(lead)
   const [minutes, setMinutes] = useState(set)
   const [error, setError] = useState('')
   const errorId = useId()
-  const beforeEnd = item.completedAt === undefined && machine.supportsTimer
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const result = dispatch({
       type: 'laundry-alerts',
       id: item.id,
-      remindBefore: beforeEnd && before !== lead ? before : undefined,
       remindIn: minutes === set ? undefined : minutes ? Number(minutes) : null,
     })
     if (!result.ok) {
@@ -352,11 +360,8 @@ function ReminderSheet({ item, lead, onClose }: { item: Tracking; lead: number; 
       onClose={onClose}
     >
       <form className="activity-form" noValidate onSubmit={save}>
-        {beforeEnd && (
-          <Choices label="Before the cycle ends" options={remindChoices} value={before} onChange={setBefore} />
-        )}
         <Choices
-          label={beforeEnd ? 'And at a time I pick' : 'Remind me in'}
+          label="Remind me in"
           options={[
             { value: '', label: 'Off' },
             ...['10', '20', '30', '45', '60'].map((value) => ({ value, label: `In ${value} min` })),
@@ -401,19 +406,26 @@ function ReminderSheet({ item, lead, onClose }: { item: Tracking; lead: number; 
   )
 }
 
+const upcomingLabel = ({ kind, minutes }: UpcomingAlert) =>
+  kind === 'finish' ? 'Finished' : kind === 'picked' ? 'Your reminder' : `${minutes} min left`
+
 /** Every notification choice for one machine on the list. Switches save as soon as they are tapped. */
 function LaundryAlerts({ item }: { item: Tracking }) {
   const ws = useWorkspace((state) => state.ws)
   const dispatch = useWorkspace((state) => state.dispatch)
   const flash = useWorkspace((state) => state.flash)
   const [editing, setEditing] = useState(false)
-  const { alerts, remindBefore = 0 } = ws.preferences
+  const { alerts } = ws.preferences
   const machine = ws.machines[item.machineId]
   const finished = item.completedAt !== undefined
   const follow = ws.follows.includes(item.machineId)
-  const lead = finished || !machine.supportsTimer ? 0 : (item.remindBefore ?? (item.alerts ? remindBefore : 0))
+  const settings = alertSettings(ws, item)
+  const timed = item.kind === 'reminder' || machine.supportsTimer
+  const upcoming = upcomingAlerts(ws, item)
   const muted = [
-    alerts.cycle === false && (item.alerts || lead > 0 || item.remindAt !== undefined) && 'Cycle finished',
+    alerts.cycle === false &&
+      (item.alerts || (timed && !finished && settings.reminders.length > 0) || item.remindAt !== undefined) &&
+      'Cycle finished',
     alerts.availability === false && follow && 'Machine available',
   ].filter(Boolean)
 
@@ -464,17 +476,44 @@ function LaundryAlerts({ item }: { item: Tracking }) {
         <AlarmClock size={19} aria-hidden="true" />
         <span>
           Estimated reminder
-          <small>{reminderSummary(item, lead)}</small>
+          <small>{pickedReminder(item)}</small>
         </span>
         <ChevronRight size={19} aria-hidden="true" />
       </button>
+      {!finished && (
+        <Link to={`/customer/notifications/customise?laundry=${encodeURIComponent(item.id)}`}>
+          <SlidersHorizontal size={19} aria-hidden="true" />
+          <span>
+            Customise notifications
+            <small>
+              {(timed && remindersText(settings.reminders)) || 'No reminders before the end'}
+              {settings.push && ', on this device'}
+              {settings.sound && ', with sound'}
+            </small>
+          </span>
+          <ChevronRight size={19} aria-hidden="true" />
+        </Link>
+      )}
+      {upcoming.length > 0 && (
+        <div className="laundry-upcoming">
+          <h5>We’ll notify you at</h5>
+          <ol>
+            {upcoming.map((alert) => (
+              <li key={`${alert.kind}-${alert.at}`}>
+                <strong>{fmtTime(alert.at)}</strong>
+                <span>{upcomingLabel(alert)}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       {muted.length > 0 && (
         <p className="laundry-muted">
           {muted.join(' and ')} notifications are off for the whole app.{' '}
-          <Link to="/customer/notifications/customise">Turn on</Link>
+          <Link to="/customer/notifications/customise?types">Turn on</Link>
         </p>
       )}
-      {editing && <ReminderSheet item={item} lead={lead} onClose={() => setEditing(false)} />}
+      {editing && <ReminderSheet item={item} onClose={() => setEditing(false)} />}
     </section>
   )
 }
@@ -1416,316 +1455,6 @@ export function MyQueue() {
   )
 }
 
-const faultCategories = [
-  'Not starting',
-  'Door error',
-  'Leakage',
-  'Unusual noise',
-  'Payment issue',
-  'Incorrect status',
-  'Smoke or electrical hazard',
-  'Other',
-]
-
-async function makePhotoPreview(file: File) {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-    throw new Error('Choose a JPG, PNG or WebP photo under 5 MB.')
-  }
-  const image = await createImageBitmap(file).catch(() => {
-    throw new Error('This photo could not be opened. Try a different image.')
-  })
-  try {
-    const canvas = document.createElement('canvas')
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('The photo preview is unavailable in this browser.')
-    for (const [maxEdge, quality] of [
-      [520, 0.78],
-      [400, 0.68],
-      [280, 0.58],
-    ]) {
-      const scale = Math.min(1, maxEdge / Math.max(image.width, image.height))
-      canvas.width = Math.max(1, Math.round(image.width * scale))
-      canvas.height = Math.max(1, Math.round(image.height * scale))
-      context.fillStyle = '#fff'
-      context.fillRect(0, 0, canvas.width, canvas.height)
-      context.drawImage(image, 0, 0, canvas.width, canvas.height)
-      const preview = canvas.toDataURL('image/jpeg', quality)
-      if (preview.length <= 64_000) return preview
-    }
-    throw new Error('This photo is too large to upload. Take a closer photo or continue without it.')
-  } finally {
-    image.close()
-  }
-}
-
-export function NewReport() {
-  const [params] = useSearchParams()
-  const ws = useWorkspace((state) => state.ws)
-  const dispatch = useWorkspace((state) => state.dispatch)
-  const navigate = useNavigate()
-  const initialMachine = ws.machines[params.get('machine') ?? params.get('machineId') ?? '']
-  const initialShop = ws.shops[params.get('shop') ?? params.get('shopId') ?? initialMachine?.shopId ?? '']
-  const [shopId, setShopId] = useKept('shop', initialShop?.id ?? '')
-  const [machineId, setMachineId] = useKept(
-    'machine',
-    initialMachine?.shopId === initialShop?.id ? (initialMachine?.id ?? '') : '',
-  )
-  const [category, setCategory] = useKept('category', '')
-  const [description, setDescription] = useKept('description', '')
-  const [photo, setPhoto] = useState<string>()
-  const [photoError, setPhotoError] = useState('')
-  const [loadingPhoto, setLoadingPhoto] = useState(false)
-  const [review, setReview] = useState(false)
-  const [error, setError] = useState('')
-  const inputRef = useRef<HTMLInputElement>(null)
-  const reviewTitle = useRef<HTMLHeadingElement>(null)
-  const photoVersion = useRef(0)
-  const submitLock = useRef(false)
-  const photoId = useId()
-  const shop = ws.shops[shopId]
-  const machine = ws.machines[machineId]
-  const shops = Object.values(ws.shops).sort((a, b) => a.name.localeCompare(b.name))
-  const machines = shop ? shopMachines(ws, shop.id) : []
-
-  useEffect(() => {
-    if (review) reviewTitle.current?.focus()
-  }, [review])
-
-  async function attachPhoto(file: File | undefined) {
-    if (!file) return
-    const version = ++photoVersion.current
-    setLoadingPhoto(true)
-    setPhotoError('')
-    setPhoto(undefined)
-    try {
-      const preview = await makePhotoPreview(file)
-      if (version === photoVersion.current) setPhoto(preview)
-    } catch (failure) {
-      if (version === photoVersion.current) {
-        setPhotoError(failure instanceof Error ? failure.message : 'Choose a different photo.')
-        if (inputRef.current) inputRef.current.value = ''
-      }
-    } finally {
-      if (version === photoVersion.current) setLoadingPhoto(false)
-    }
-  }
-
-  function removePhoto() {
-    photoVersion.current += 1
-    setPhoto(undefined)
-    setLoadingPhoto(false)
-    setPhotoError('')
-    if (inputRef.current) inputRef.current.value = ''
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setError('')
-    if (!shop || !machine || machine.shopId !== shop.id || !category || description.trim().length < 4) {
-      setError('Choose the laundromat, machine and category. Describe the issue in at least four characters.')
-      return
-    }
-    if (!review) {
-      setReview(true)
-      return
-    }
-    if (submitLock.current) return
-    submitLock.current = true
-    const result = dispatch({
-      type: 'submit-report',
-      machineId: machine.id,
-      category,
-      description: description.trim(),
-      photo,
-    })
-    if (!result.ok) {
-      submitLock.current = false
-      setError(result.error)
-      return
-    }
-    navigate(result.id ? `${REPORTS}/${encodeURIComponent(result.id)}` : REPORTS, {
-      replace: true,
-      state: { submitted: true },
-    })
-  }
-
-  return (
-    <div className="activity-page">
-      <PageHeader
-        title="Report a machine issue"
-        description="Send the details to the laundromat operator for review."
-        back={{ to: REPORTS, label: 'My Laundry · Reports' }}
-      />
-      <Panel className="activity-report-form-panel">
-        <form className="activity-form" onSubmit={submit}>
-          {review ? (
-            <>
-              <h2 tabIndex={-1} ref={reviewTitle}>
-                Review report
-              </h2>
-              <div className="activity-review">
-                <dl className="activity-facts">
-                  <div>
-                    <dt>Laundromat</dt>
-                    <dd>{shop?.name}</dd>
-                  </div>
-                  <div>
-                    <dt>Machine</dt>
-                    <dd>{machine?.label}</dd>
-                  </div>
-                  <div>
-                    <dt>Issue category</dt>
-                    <dd>{category}</dd>
-                  </div>
-                </dl>
-                <p className="activity-text-wrap">{description.trim()}</p>
-                {photo && <img className="activity-photo" src={photo} alt="Selected photo of the machine issue" />}
-              </div>
-            </>
-          ) : (
-            <>
-              <h2>Issue details</h2>
-              <div className="activity-form-grid">
-                <Field label="Laundromat">
-                  <Select
-                    required
-                    value={shopId}
-                    onChange={(event) => {
-                      setShopId(event.target.value)
-                      setMachineId('')
-                      setError('')
-                    }}
-                  >
-                    <option value="">Select a laundromat</option>
-                    {shops.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Machine">
-                  <Select
-                    required
-                    value={machineId}
-                    disabled={!shopId}
-                    onChange={(event) => {
-                      setMachineId(event.target.value)
-                      setError('')
-                    }}
-                  >
-                    <option value="">Select a machine</option>
-                    {machines.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.label} · {item.capacityKg} kg
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
-              <Field label="Issue category">
-                <Select
-                  required
-                  value={category}
-                  onChange={(event) => {
-                    setCategory(event.target.value)
-                    setError('')
-                  }}
-                >
-                  <option value="">Select a category</option>
-                  {faultCategories.map((item) => (
-                    <option key={item}>{item}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Describe the issue" hint="Include what happened and any error shown on the machine.">
-                <textarea
-                  placeholder="e.g. The display shows an error after pressing Start…"
-                  required
-                  minLength={4}
-                  maxLength={1000}
-                  rows={5}
-                  value={description}
-                  onChange={(event) => {
-                    setDescription(event.target.value)
-                    setError('')
-                  }}
-                />
-              </Field>
-              <div className="activity-photo-field">
-                <label htmlFor={photoId}>
-                  <Camera size={17} aria-hidden="true" /> Photo (optional)
-                </label>
-                <input
-                  id={photoId}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  ref={inputRef}
-                  onChange={(event) => void attachPhoto(event.target.files?.[0])}
-                />
-                {loadingPhoto && (
-                  <p className="activity-caption" role="status">
-                    Preparing preview…
-                  </p>
-                )}
-                {photoError && (
-                  <p className="activity-error" role="alert">
-                    {photoError}
-                  </p>
-                )}
-                {photo && (
-                  <div className="activity-photo-preview">
-                    <img className="activity-photo" src={photo} alt="Selected photo of the machine issue" />
-                    <Button type="button" variant="ghost" onClick={removePhoto}>
-                      Remove photo
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-          {category === 'Smoke or electrical hazard' && (
-            <p className="activity-warning" role="alert">
-              <CircleAlert size={19} aria-hidden="true" /> Stop using the equipment and notify on-site staff
-              immediately.
-            </p>
-          )}
-          {error && (
-            <p className="activity-error" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="activity-form-actions">
-            {review ? (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  setReview(false)
-                  setError('')
-                }}
-              >
-                Edit details
-              </Button>
-            ) : (
-              <BackLink
-                className="button button-secondary"
-                to={machine ? machineHref(machine) : shop ? shopHref(shop.id) : REPORTS}
-                label="Cancel"
-              >
-                {() => 'Cancel'}
-              </BackLink>
-            )}
-            <Button type="submit" variant="primary" disabled={loadingPhoto}>
-              {review ? 'Submit report' : 'Review report'}
-            </Button>
-          </div>
-        </form>
-      </Panel>
-    </div>
-  )
-}
-
 const caseTones = {
   pending: 'amber',
   investigating: 'gold',
@@ -1736,6 +1465,20 @@ const caseTones = {
   unconfirmed: 'neutral',
 } as const
 
+/** Staff names for each step, in the customer's words. */
+const customerSteps: Record<string, string> = {
+  'Investigation started': 'Staff are checking it',
+  'Maintenance restriction applied': 'Machine out of service',
+  'Repair recorded': 'Repair done, being tested',
+  'Verification failed': 'More repair needed',
+  'Verification passed · resolved': 'Fixed and tested',
+  'Closed without repair': 'Checked, no repair needed',
+  'Repair assigned': 'Repair being arranged',
+  'Repair needed after machine check': 'Shop checked it, repair needed',
+  'Working at the machine check': 'Shop checked, it’s working',
+  'Linked duplicate': 'Added to an existing report',
+}
+
 function reportGroup(status: MaintenanceCase['status'] | undefined) {
   if (!status || status === 'pending') return 'pending'
   if (status === 'resolved') return 'resolved'
@@ -1743,10 +1486,10 @@ function reportGroup(status: MaintenanceCase['status'] | undefined) {
   return 'active'
 }
 
-function ReportDetail({ report, submitted }: { report: FaultReport; submitted: boolean }) {
+function ReportDetail({ report, submitted }: { report: FaultReport; submitted?: string[] }) {
   const ws = useWorkspace((state) => state.ws)
   const shop = ws.shops[report.shopId]
-  const machine = ws.machines[report.machineId]
+  const machine = report.machineId ? ws.machines[report.machineId] : undefined
   const { original, current } = linkedReportCase(ws, report)
   const status = current?.status ?? 'pending'
   const duplicate = original?.status === 'duplicate'
@@ -1772,7 +1515,7 @@ function ReportDetail({ report, submitted }: { report: FaultReport; submitted: b
     <div className="activity-page">
       <PageHeader
         title={`Report ${report.id}`}
-        description={`${shop?.name ?? 'Laundromat'} · ${machine?.label ?? 'Machine report'}`}
+        description={`${shop?.name ?? 'Laundromat'} · ${subjectLabel(ws, report)}`}
         back={{ to: REPORTS, label: 'My Laundry · Reports' }}
         actions={
           <>
@@ -1793,7 +1536,30 @@ function ReportDetail({ report, submitted }: { report: FaultReport; submitted: b
         <div className="activity-confirmation" role="status">
           <Check size={18} aria-hidden="true" />
           <span>
-            <strong>Report submitted.</strong> Use reference {report.id} to check its progress.
+            <strong>{submitted.length > 1 ? `${submitted.length} reports submitted.` : 'Report submitted.'}</strong>{' '}
+            {ws.preferences.alerts.maintenance === false ? (
+              <>
+                Check back here for progress, or{' '}
+                <Link to="/customer/notifications/customise?types">turn on repair updates</Link>.
+              </>
+            ) : (
+              'We’ll notify you each time staff update it.'
+            )}
+            {submitted.length > 1 && (
+              <>
+                {' '}
+                Each machine has its own report, so you can also follow{' '}
+                {submitted
+                  .filter((id) => id !== report.id && ws.reports[id])
+                  .map((id, index) => (
+                    <Fragment key={id}>
+                      {index > 0 && ', '}
+                      <Link to={`${REPORTS}/${encodeURIComponent(id)}`}>{subjectLabel(ws, ws.reports[id])}</Link>
+                    </Fragment>
+                  ))}
+                .
+              </>
+            )}
           </span>
         </div>
       )}
@@ -1827,9 +1593,13 @@ function ReportDetail({ report, submitted }: { report: FaultReport; submitted: b
           )}
           {status === 'unconfirmed' && (
             <p className="activity-callout">
-              <CircleAlert size={18} aria-hidden="true" /> The operator could not confirm the issue. If the problem
-              returns, you can submit a new report.
+              <CircleAlert size={18} aria-hidden="true" /> Staff checked this and no repair was needed.
             </p>
+          )}
+          {machine && (status === 'unconfirmed' || status === 'resolved') && (
+            <ActionLink to={reportHref(machine)} variant="secondary" className="report-again">
+              Still not working? Report it again
+            </ActionLink>
           )}
         </Panel>
         <Panel className="activity-side-panel">
@@ -1839,7 +1609,7 @@ function ReportDetail({ report, submitted }: { report: FaultReport; submitted: b
               <li key={`${event.at}-${index}`}>
                 <span className="activity-timeline-dot" />
                 <div>
-                  <strong>{event.label}</strong>
+                  <strong>{customerSteps[event.label] ?? event.label}</strong>
                   {event.publicNote && <p>{event.publicNote}</p>}
                   <span className="activity-caption">
                     {fmtDate(event.at)} · {fmtTime(event.at)}
@@ -1858,18 +1628,19 @@ export function Reports() {
   const { id } = useParams()
   const location = useLocation()
   const ws = useWorkspace((state) => state.ws)
+  const phone = useMediaQuery(phoneLayout)
   const [search, setSearch] = useKept('search', '')
   const [filter, setFilter] = useKept('status', '')
-  const reports = Object.values(ws.reports).sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
+  const reports = Object.values(ws.reports).filter(isMine).sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
 
   if (id) {
     const report = ws.reports[id]
     return report ? (
-      <ReportDetail report={report} submitted={location.state?.submitted === true} />
+      <ReportDetail report={report} submitted={location.state?.submitted as string[] | undefined} />
     ) : (
       <EmptyState
         title="Report not found"
-        description="This reference isn’t in the current workspace."
+        description="Check the reference, or open your list of reports."
         action={<ActionLink to={REPORTS}>View my reports</ActionLink>}
       />
     )
@@ -1879,7 +1650,7 @@ export function Reports() {
   const filtered = reports.filter((report) => {
     const { current } = linkedReportCase(ws, report)
     const searchable =
-      `${report.id} ${report.category} ${ws.shops[report.shopId]?.name ?? ''} ${ws.machines[report.machineId]?.label ?? ''}`.toLowerCase()
+      `${report.id} ${report.category} ${ws.shops[report.shopId]?.name ?? ''} ${subjectLabel(ws, report)}`.toLowerCase()
     return searchable.includes(query) && (!filter || reportGroup(current?.status) === filter)
   })
 
@@ -1905,15 +1676,15 @@ export function Reports() {
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Reference, shop or issue"
+                placeholder="Shop or issue"
               />
             </Field>
             <Field label="Status">
               <Select value={filter} onChange={(event) => setFilter(event.target.value)}>
                 <option value="">All statuses</option>
-                <option value="pending">Pending</option>
-                <option value="active">Active</option>
-                <option value="resolved">Resolved</option>
+                <option value="pending">New</option>
+                <option value="active">In progress</option>
+                <option value="resolved">Fixed</option>
                 <option value="closed">Closed</option>
               </Select>
             </Field>
@@ -1924,6 +1695,27 @@ export function Reports() {
         </Panel>
       )}
       {filtered.length > 0 ? (
+        phone ? (
+          <ul className="report-cards">
+            {filtered.map((report) => {
+              const status = linkedReportCase(ws, report).current?.status ?? 'pending'
+              return (
+                <li key={report.id}>
+                  <Link to={`${REPORTS}/${encodeURIComponent(report.id)}`}>
+                    <strong>{report.category}</strong>
+                    <Badge tone={caseTones[status]}>{caseStatusLabels[status]}</Badge>
+                    <span>
+                      {subjectLabel(ws, report)} at {ws.shops[report.shopId]?.name}
+                    </span>
+                    <small>
+                      {report.id}, sent {fmtDate(report.createdAt)}
+                    </small>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
         <Panel className="activity-table-panel">
           <ScrollRegion label="Reports">
             <table className="table activity-table">
@@ -1950,7 +1742,7 @@ export function Reports() {
                       <td>
                         {ws.shops[report.shopId]?.name ?? 'Laundromat'}
                         <span className="activity-caption activity-block">
-                          {ws.machines[report.machineId]?.label}
+                          {subjectLabel(ws, report)}
                         </span>
                       </td>
                       <td>{report.category}</td>
@@ -1965,6 +1757,7 @@ export function Reports() {
             </table>
           </ScrollRegion>
         </Panel>
+        )
       ) : reports.length > 0 ? (
         <EmptyState
           title="No matching reports"

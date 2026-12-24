@@ -131,7 +131,7 @@ test('the phone menu switches between roles', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/customer/overview')
   await page.getByRole('button', { name: 'More navigation' }).click()
-  await page.getByRole('group', { name: 'View as' }).getByRole('button', { name: 'Operator' }).click()
+  await page.getByRole('group', { name: 'View as' }).getByRole('button', { name: 'Business owner' }).click()
   await expect(page).toHaveURL(/\/operator\/overview/)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
@@ -280,4 +280,20 @@ test('back restores Home, its sideways rows and the shops viewed on the way', as
   const recent = page.getByRole('region', { name: 'Recently viewed' })
   await expect(recent.getByRole('link')).toHaveCount(1)
   await expect(recent.getByRole('link', { name })).toBeVisible()
+})
+
+test('Find cards show free washers and dryers in tiles that fit every phone', async ({ page }) => {
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/customer/explore')
+    await page.evaluate(() => document.fonts.ready)
+    const tiles = page.locator('#shop-card-loop-lagoon .free-tiles li')
+    await expect(tiles).toHaveText(['3 washers free from RM 4.00', '1 dryer free from RM 3.00'])
+    const clipped = await page.locator('.free-tiles p').evaluateAll((lines) => lines.filter((line) => line.scrollWidth > line.clientWidth).length)
+    expect(clipped).toBe(0)
+  }
+  // A shop that opens later says what it has, not how many are free.
+  await expect(page.locator('#shop-card-shop-06 .free-tiles li').first()).toHaveText('7 washers from RM 5.00')
+  await page.goto('/customer/explore?type=dryer')
+  await expect(page.locator('#shop-card-loop-lagoon .free-tiles li')).toHaveText(['1 dryer free from RM 3.00'])
 })

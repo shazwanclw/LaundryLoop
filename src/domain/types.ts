@@ -93,20 +93,31 @@ export interface Tracking {
   stoppedAt?: number
   /** Tell the customer when the cycle ends. */
   alerts: boolean
-  /** Minutes of warning before this cycle ends. Missing means the customer's usual choice. */
+  /** This laundry's own choices. Missing ones follow the customer's usual choices. */
+  reminders?: number[]
+  push?: boolean
+  sound?: boolean
+  /** One warning, from saves made before several could be picked. */
   remindBefore?: number
   /** A reminder at a time the customer picked. Cleared once it is sent. */
   remindAt?: number
 }
+/** A part of a shop, other than a machine, that can have a problem. */
+export type PlaceId = 'payment' | 'cleanliness' | 'power' | 'water' | 'counter' | 'other'
 export interface FaultReport {
   id: string
-  machineId: string
+  /** Missing when the report is about a place in the shop. */
+  machineId?: string
+  place?: PlaceId
   shopId: string
   caseId: string
   category: string
   description: string
   photo?: string
   createdAt: number
+  /** Who sent it. Missing in older saves, where every report is the customer's own. */
+  reporterId?: string
+  reporterName?: string
 }
 export interface CaseEvent {
   at: number
@@ -117,7 +128,9 @@ export interface CaseEvent {
 export interface MaintenanceCase {
   id: string
   shopId: string
-  machineId: string
+  /** Missing when the case is about a place in the shop. */
+  machineId?: string
+  place?: PlaceId
   category: string
   description: string
   source: 'Customer' | 'Operator' | 'Telemetry'
@@ -130,6 +143,26 @@ export interface MaintenanceCase {
   downtimeMinutes: number
   linkedCaseId?: string
   timeline: CaseEvent[]
+}
+export interface CheckResult {
+  machineId: string
+  ok: boolean
+  category?: string
+  note?: string
+  caseId?: string
+  /** Reports the owner closed because the machine works. */
+  closedCases?: string[]
+}
+/** A visit where the owner looked at every machine in a shop. */
+export interface MachineCheck {
+  id: string
+  shopId: string
+  /** The day of the visit. */
+  date: string
+  /** When it was submitted. */
+  at: number
+  by: string
+  results: CheckResult[]
 }
 export interface QueueTicket {
   id: string
@@ -168,6 +201,9 @@ export interface Notification {
   href: string
   createdAt: number
   read: boolean
+  /** How to deliver it besides the list. Missing in older saves. */
+  push?: boolean
+  sound?: boolean
 }
 export interface Incident {
   id: string
@@ -189,8 +225,20 @@ export interface Preferences {
   preferredType: 'any' | MachineType
   /** A category is on unless it is set to false, so older saves get new kinds of notification. */
   alerts: Partial<Record<Category, boolean>>
-  /** Minutes of warning before a cycle ends or a ticket is called. 0 or missing means none. */
+  /** Minutes before a cycle ends to send a reminder, for laundry without its own choice. */
+  reminders?: number[]
+  /** Also show notifications on the device. Off unless the customer turns it on. */
+  push?: boolean
+  /** Play a sound with each notification. On unless the customer turns it off. */
+  sound?: boolean
+  /** One warning, from saves made before several could be picked. */
   remindBefore?: number
+}
+/** When and how laundry reminders reach the customer. */
+export interface AlertSettings {
+  reminders: number[]
+  push: boolean
+  sound: boolean
 }
 export interface Workspace {
   schemaVersion: 1
@@ -205,6 +253,7 @@ export interface Workspace {
   tracking: Record<string, Tracking>
   reports: Record<string, FaultReport>
   cases: Record<string, MaintenanceCase>
+  checks: Record<string, MachineCheck>
   tickets: Record<string, QueueTicket>
   orders: Record<string, DropOffOrder>
   notifications: Record<string, Notification>
@@ -215,7 +264,7 @@ export interface Workspace {
   follows: string[]
   preferences: Preferences
 }
-export type Result = { ok: true; id?: string } | { ok: false; error: string }
+export type Result = { ok: true; id?: string; ids?: string[] } | { ok: false; error: string }
 
 export type Command =
   | { type: 'toggle-favourite'; shopId: string }
@@ -227,12 +276,37 @@ export type Command =
       type: 'laundry-alerts'
       id: string
       alerts?: boolean
-      remindBefore?: number
       /** Minutes from now, or null to turn the reminder off. */
       remindIn?: number | null
     }
   | { type: 'stop-tracking'; id: string }
-  | { type: 'submit-report'; machineId: string; category: string; description: string; photo?: string }
+  /** About one or more machines, or about a place in the shop. */
+  | {
+      type: 'submit-report'
+      shopId: string
+      machineIds: string[]
+      place?: PlaceId
+      category: string
+      description: string
+      photo?: string
+    }
+  | {
+      type: 'submit-check'
+      shopId: string
+      date: string
+      by: string
+      results: {
+        machineId: string
+        ok: boolean
+        /** What is wrong, for a machine with a problem. */
+        category?: string
+        note?: string
+        /** Whether customers can still use a machine with a problem. */
+        usable?: boolean
+        /** Close the open reports about a machine that works. */
+        closeReports?: boolean
+      }[]
+    }
   | {
       type: 'create-case'
       machineId: string
@@ -275,6 +349,8 @@ export type Command =
       updates: Pick<Shop, 'name' | 'location' | 'payments' | 'hours'>
     }
   | { type: 'save-preferences'; preferences: Preferences }
+  /** With a laundry id only that laundry changes. Without one, laundry added from now on does. */
+  | { type: 'save-alert-settings'; settings: AlertSettings; laundryId?: string }
   | { type: 'read-notification'; role: Role; id: string }
   | { type: 'read-all'; role: Role }
   | { type: 'advance-time'; minutes: number }

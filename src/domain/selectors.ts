@@ -1,12 +1,15 @@
+import { reportPlaces } from './issues'
 import { MINUTE } from './seed'
 import type {
   CaseStatus,
   CounterState,
+  FaultReport,
   Machine,
   MachineState,
   MachineType,
   Notification,
   OrderStatus,
+  PlaceId,
   QueueTicket,
   Role,
   Shop,
@@ -16,6 +19,9 @@ import type {
 } from './types'
 
 export const CUSTOMER_ID = 'demo-customer'
+/** Whether this customer sent the report. */
+export const isMine = (report: Pick<FaultReport, 'reporterId'>) =>
+  report.reporterId === undefined || report.reporterId === CUSTOMER_ID
 export const MYT = 'Asia/Kuala_Lumpur'
 export const FEED_FRESH_MINUTES = 8
 const MYT_OFFSET = 8 * 60 * MINUTE
@@ -36,13 +42,13 @@ export const counterStateLabels: Record<CounterState, string> = {
   cutoff: 'Intake closed',
 }
 export const caseStatusLabels: Record<CaseStatus, string> = {
-  pending: 'Pending review',
-  investigating: 'Under investigation',
-  progress: 'In progress',
-  verification: 'Awaiting verification',
-  resolved: 'Resolved',
+  pending: 'New',
+  investigating: 'Being checked',
+  progress: 'In repair',
+  verification: 'Being tested',
+  resolved: 'Fixed',
   duplicate: 'Linked to existing case',
-  unconfirmed: 'Closed · not confirmed',
+  unconfirmed: 'Closed',
 }
 export const ticketStatusLabels: Record<TicketStatus, string> = {
   waiting: 'Waiting',
@@ -85,6 +91,9 @@ export const minutesLabel = (minutes: number) =>
 export const shopHref = (shopId: string) => `/customer/laundromats/${shopId}`
 export const machineHref = (machine: Pick<Machine, 'id' | 'shopId'>) =>
   `${shopHref(machine.shopId)}/machines/${machine.id}`
+/** The machine or place a report or case is about. */
+export const subjectLabel = (ws: Workspace, about: { machineId?: string; place?: PlaceId }) =>
+  about.place ? reportPlaces[about.place].label : (ws.machines[about.machineId ?? '']?.label ?? 'Machine')
 export const ownedShops = (ws: Workspace, ownerId: string) =>
   Object.values(ws.shops).filter((shop) => shop.ownerId === ownerId)
 export const shopMachines = (ws: Workspace, shopId: string) =>
@@ -109,7 +118,7 @@ export function clockMinutes(value: string) {
   return hour * 60 + minute
 }
 
-function localMidnight(timestamp: number) {
+export function localMidnight(timestamp: number) {
   return Math.floor((timestamp + MYT_OFFSET) / DAY) * DAY - MYT_OFFSET
 }
 
@@ -296,5 +305,7 @@ export function scopedNotifications(ws: Workspace, role: Role, ownerId: string):
         item.role === role &&
         (role !== 'operator' || (item.shopId && ws.shops[item.shopId]?.ownerId === ownerId)),
     )
+    // Reversing first keeps the latest on top when several share the same time.
+    .reverse()
     .sort((a, b) => b.createdAt - a.createdAt)
 }

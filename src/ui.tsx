@@ -319,18 +319,26 @@ export function Field({
   label,
   children,
   hint,
+  problem,
   className = '',
 }: {
   label: string
   children: ReactNode
   hint?: string
+  /** What the person still has to fix here. */
+  problem?: string
   className?: string
 }) {
   const labelId = useId()
   return (
-    <label className={`field ${className}`}>
+    <label className={`field ${className}`} data-problem={problem ? '' : undefined}>
       <span id={labelId}>{label}</span>
       <LabelId.Provider value={labelId}>{children}</LabelId.Provider>
+      {problem && (
+        <small className="field-problem" role="alert">
+          <CircleAlert size={15} aria-hidden="true" /> {problem}
+        </small>
+      )}
       {hint && <small>{hint}</small>}
     </label>
   )

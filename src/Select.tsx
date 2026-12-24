@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react'
-import { Children, createContext, isValidElement, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Children, createContext, Fragment, isValidElement, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ComponentProps, KeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -9,6 +9,7 @@ export const LabelId = createContext<string | undefined>(undefined)
 interface Option {
   value: string
   label: string
+  group?: string
 }
 
 function textOf(node: ReactNode): string {
@@ -17,12 +18,23 @@ function textOf(node: ReactNode): string {
     .join('')
 }
 
-function readOptions(children: ReactNode): Option[] {
+function readOptions(children: ReactNode, group?: string): Option[] {
   return Children.toArray(children).flatMap((child) => {
     if (!isValidElement<ComponentProps<'option'>>(child)) return []
+    if (child.type === 'optgroup') return readOptions(child.props.children, child.props.label)
+    if (child.type === Fragment) return readOptions(child.props.children, group)
+    if (child.props.hidden) return []
     const label = textOf(child.props.children)
-    return [{ label, value: String(child.props.value ?? label) }]
+    return [{ label, value: String(child.props.value ?? label), group }]
   })
+}
+
+/** The text of the hidden option, shown until something is chosen. It is never in the menu. */
+function readPlaceholder(children: ReactNode) {
+  const hidden = Children.toArray(children).find(
+    (child) => isValidElement<ComponentProps<'option'>>(child) && child.props.hidden,
+  )
+  return isValidElement<ComponentProps<'option'>>(hidden) ? textOf(hidden.props.children) : undefined
 }
 
 const setNativeValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
@@ -30,7 +42,8 @@ const EDGE = 12
 const GAP = 6
 
 /**
- * A dropdown with its own menu, used like a native select with option children. The menu always
+ * A dropdown with its own menu, used like a native select with option and optgroup children. An
+ * option marked hidden is the placeholder. The menu always
  * fits on the screen. A hidden native select keeps form values, required checks and change events.
  */
 export function Select({
@@ -44,6 +57,7 @@ export function Select({
   ...native
 }: ComponentProps<'select'>) {
   const options = readOptions(children)
+  const placeholder = readPlaceholder(children)
   const [picked, setPicked] = useState(defaultValue)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -54,7 +68,8 @@ export function Select({
   const typed = useRef({ text: '', at: 0 })
   const id = useId()
   const labelId = useContext(LabelId)
-  const chosen = Math.max(0, options.findIndex((option) => option.value === String(value ?? picked)))
+  const match = options.findIndex((option) => option.value === String(value ?? picked))
+  const chosen = match < 0 && placeholder === undefined ? 0 : match
 
   useLayoutEffect(() => {
     if (!open || !button.current || !layer.current || !menu.current) return
@@ -83,11 +98,11 @@ export function Select({
   }, [open])
 
   useLayoutEffect(() => {
-    if (open) menu.current?.children[active]?.scrollIntoView({ block: 'nearest' })
+    if (open) menu.current?.querySelectorAll('[role=option]')[active]?.scrollIntoView({ block: 'nearest' })
   }, [open, active])
 
   function show() {
-    setActive(chosen)
+    setActive(Math.max(0, chosen))
     setOpen(true)
     button.current?.focus({ preventScroll: true })
   }
@@ -111,9 +126,9 @@ export function Select({
     if (key.length === 1 && key !== ' ') {
       const now = Date.now()
       typed.current = { text: (now - typed.current.at > 700 ? '' : typed.current.text) + key.toLowerCase(), at: now }
-      const match = options.findIndex((option) => option.label.toLowerCase().startsWith(typed.current.text))
+      const found = options.findIndex((option) => option.label.toLowerCase().startsWith(typed.current.text))
       if (!open) show()
-      if (match >= 0) setActive(match)
+      if (found >= 0) setActive(found)
       return
     }
     if (!open) return
@@ -152,11 +167,11 @@ export function Select({
         aria-label={ariaLabel}
         aria-labelledby={ariaLabel ? undefined : labelId}
         aria-required={native.required || undefined}
-        data-empty={options[chosen]?.value === '' || undefined}
+        data-empty={chosen < 0 || undefined}
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={onKeyDown}
       >
-        <span>{options[chosen]?.label}</span>
+        <span>{options[chosen]?.label ?? placeholder}</span>
       </button>
       <select
         {...native}
@@ -190,8 +205,13 @@ export function Select({
           >
             <ul className="select-menu" ref={menu} id={id} role="listbox" aria-label={ariaLabel} aria-labelledby={ariaLabel ? undefined : labelId}>
               {options.map((option, index) => (
+                <Fragment key={option.value}>
+                {option.group && option.group !== options[index - 1]?.group && (
+                  <li className="select-group" role="presentation">
+                    {option.group}
+                  </li>
+                )}
                 <li
-                  key={option.value}
                   id={`${id}-${index}`}
                   role="option"
                   aria-selected={index === chosen}
@@ -205,6 +225,7 @@ export function Select({
                   <span>{option.label}</span>
                   {index === chosen && <Check size={18} strokeWidth={2.5} aria-hidden="true" />}
                 </li>
+                </Fragment>
               ))}
             </ul>
           </div>,

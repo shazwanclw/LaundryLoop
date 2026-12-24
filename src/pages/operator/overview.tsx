@@ -7,13 +7,17 @@ import {
   machineState,
   machineStateLabels,
   shopMachines,
+  subjectLabel,
 } from '../../domain/selectors'
 import type { Shop, Workspace } from '../../domain/types'
 import { Badge, PageHeader, Panel, SectionHeading } from '../../ui'
+import { CheckList } from './checks'
+import { AttentionChart } from './reports'
 import {
   priorityRank,
   stateOrder,
   activeCase,
+  inRepair,
   caseHref,
   useOperator,
   PriorityBadge,
@@ -80,8 +84,8 @@ function BranchRows({ ws, branches }: { ws: Workspace; branches: Shop[] }) {
 }
 
 const nextStep = {
-  pending: 'Review report',
-  investigating: 'Continue investigation',
+  pending: 'Check',
+  investigating: 'Continue checking',
   progress: 'Check repair progress',
   verification: 'Verify repair',
   resolved: 'View repair',
@@ -96,6 +100,8 @@ export function OperatorOverview() {
     .sort(
       (a, b) => priorityRank[b.priority] - priorityRank[a.priority] || a.createdAt - b.createdAt,
     )
+  // New customer reports are in the chart. This list is the work already under way.
+  const repairs = openCases.filter((entry) => entry.source !== 'Customer' || inRepair(entry))
   const staffed = branches.filter((shop) => shop.counter)
   const waiting = staffed.reduce((total, shop) => total + getQueueInfo(ws, shop).waiting, 0)
   const offline = branches.filter((shop) => !ws.integrations[shop.id]?.connected)
@@ -111,8 +117,8 @@ export function OperatorOverview() {
         title="Operations overview"
         eyebrow={ws.owners[ownerId]?.name}
         description={urgent
-          ? urgent + (urgent === 1 ? ' urgent maintenance case needs attention.' : ' urgent maintenance cases need attention.')
-          : 'Check repairs and counter queues across your branches.'}
+          ? `${urgent} urgent ${urgent === 1 ? 'problem needs' : 'problems need'} attention.`
+          : 'Check reports, repairs and counter queues across your branches.'}
       />
       <div className="op-metrics">
         <MetricLink
@@ -124,9 +130,9 @@ export function OperatorOverview() {
         />
         <MetricLink
           to="/operator/maintenance?status=open"
-          label="Open cases"
+          label="Open problems"
           value={openCases.length}
-          hint={`${urgent} urgent`}
+          hint={`${openCases.filter((entry) => entry.priority !== 'normal').length} high priority`}
           icon={<Wrench size={19} />}
         />
         <MetricLink
@@ -147,21 +153,40 @@ export function OperatorOverview() {
       <div className="op-overview-grid">
         <Panel className="op-panel">
           <SectionHeading
-            title="Priority work"
+            title="Needs attention"
+            description="Most reported first"
             action={
               <Link className="op-text-link" to="/operator/maintenance">
-                Maintenance inbox
+                All reports
               </Link>
             }
           />
-          {openCases.length || offline.length ? (
+          <AttentionChart ws={ws} cases={cases} limit={4} />
+        </Panel>
+        <Panel className="op-panel">
+          <SectionHeading
+            title="Machine check"
+            description="Visit the shop and try every machine"
+            action={
+              <Link className="op-text-link" to="/operator/checks">
+                All checks
+              </Link>
+            }
+          />
+          <CheckList ws={ws} shops={branches} limit={3} />
+        </Panel>
+      </div>
+      <div className="op-overview-grid">
+        <Panel className="op-panel">
+          <SectionHeading title="Repairs to finish" />
+          {repairs.length || offline.length ? (
             <ul className="op-list">
-              {openCases.slice(0, 4).map((entry) => (
+              {repairs.slice(0, 4).map((entry) => (
                 <li key={entry.id}>
                   <Link className="op-list-link" to={caseHref(entry.id)}>
                     <strong>{nextStep[entry.status]} &middot; {entry.category}</strong>
                     <span>
-                      {ws.shops[entry.shopId]?.name} · {ws.machines[entry.machineId]?.label} ·{' '}
+                      {ws.shops[entry.shopId]?.name} · {subjectLabel(ws, entry)} ·{' '}
                       {entry.id}
                     </span>
                   </Link>

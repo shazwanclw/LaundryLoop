@@ -199,7 +199,7 @@ export function createSeed(): Workspace {
       id: 'M-001',
       shopId: 'loop-lagoon',
       machineId: 'loop-lagoon-w04',
-      category: 'Door error',
+      category: 'Door stuck or won’t lock',
       description: 'The machine controller reported a door lock fault during start-up.',
       source: 'Telemetry',
       status: 'progress',
@@ -209,14 +209,14 @@ export function createSeed(): Workspace {
       restrictedSince: faultTime,
       downtimeMinutes: 0,
       timeline: [
-        { at: faultTime, label: 'Fault verified', publicNote: 'This washer is out of service.' },
+        { at: faultTime, label: 'Reported by the machine', publicNote: 'This washer is out of service.' },
       ],
     },
     'M-002': {
       id: 'M-002',
       shopId: 'suds-studio',
       machineId: 'suds-studio-d02',
-      category: 'Unusual noise',
+      category: 'Loud noise or shaking',
       description: 'A dryer was reported to be unusually loud during the last cycle.',
       source: 'Operator',
       status: 'pending',
@@ -241,6 +241,7 @@ export function createSeed(): Workspace {
     tickets,
     tracking: {},
     reports: {},
+    checks: {},
     orders: {},
     notifications: {},
     incidents: {
@@ -255,7 +256,9 @@ export function createSeed(): Workspace {
       defaultArea: '',
       preferredType: 'any',
       alerts: { cycle: true, queue: true, maintenance: true, availability: true, integration: true, promo: true },
-      remindBefore: 5,
+      reminders: [10, 5],
+      push: false,
+      sound: true,
     },
   }
 }

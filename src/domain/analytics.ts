@@ -150,7 +150,7 @@ export function buildUsageAnalytics(ws: Workspace, scope: UsageScope) {
     && (!machineType || machineType === 'all' || record.type === machineType))
   const machineIds = new Set(machines.map((machine) => machine.id))
   const machineTotals = new Map(machines.map((machine) => [machine.id, emptyTotals()]))
-  const cases = Object.values(ws.cases).filter((record) => machineIds.has(record.machineId))
+  const cases = Object.values(ws.cases).filter((record) => record.machineId !== undefined && machineIds.has(record.machineId))
   const outages = new Map(shopIds.map((id) => {
     const incidents = Object.values(ws.incidents).filter((incident) => incident.shopId === id)
     const periods = incidents.map((incident) => ({ start: incident.startedAt, end: incident.resolvedAt ?? ws.now }))
@@ -246,7 +246,7 @@ export function buildUsageAnalytics(ws: Workspace, scope: UsageScope) {
     byWeekday: byWeekday.map((row) => row.map(measured)),
     byMachine: machines.map((machine) => ({ machine, ...measured(machineTotals.get(machine.id)!) })),
     peakHour: peak?.hour ?? null,
-    faultReports: Object.values(ws.reports).filter((report) => machineIds.has(report.machineId) && inRange(report.createdAt)).length,
+    faultReports: Object.values(ws.reports).filter((report) => report.machineId !== undefined && machineIds.has(report.machineId) && inRange(report.createdAt)).length,
     meanResolutionMinutes: resolved.length > 0 ? resolved.reduce((sum, record) => sum + minutesBetween(record.createdAt, record.closedAt!), 0) / resolved.length : null,
     cases: cases.filter((record) => record.createdAt < to && (record.closedAt ?? ws.now) >= from),
   }

@@ -1,3 +1,4 @@
+import { alertSettings } from './activity'
 import { accepted, nextId, notify, rejected } from './mutations'
 import {
   CUSTOMER_ID,
@@ -138,7 +139,9 @@ export function updateQueue(
   command: Extract<Command, { type: 'queue-action' }>,
   ownerId: string,
 ): Result {
-  const lead = ws.preferences.remindBefore ?? 0
+  // The shortest reminder, since a short queue may never be as long as the others.
+  const { reminders } = alertSettings(ws)
+  const lead = reminders.length ? Math.min(...reminders) : 0
   const before = ownWait(ws, command.shopId)
   const result = applyQueueAction(ws, command, ownerId)
   const after = ownWait(ws, command.shopId)

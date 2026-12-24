@@ -1,46 +1,41 @@
 import { useState, type FormEvent } from 'react'
-import { AlertTriangle, Wrench } from 'lucide-react'
+import { AlertTriangle, ClipboardCheck, Wrench } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ageLabel, caseStatusLabels, fmtDate, fmtTime, machineState } from '../../domain/selectors'
+import { reportersOf } from '../../domain/reporters'
+import { issuesFor } from '../../domain/issues'
+import { ageLabel, fmtDate, fmtTime, machineState, subjectLabel } from '../../domain/selectors'
 import type { Command, Machine, MaintenanceCase, Priority } from '../../domain/types'
 import { Select } from '../../Select'
+import { ActionLink, Button, Dialog, Field, MachineBadge, PageHeader, Panel, SectionHeading } from '../../ui'
+import { AttentionChart, peopleText, ReportList } from './reports'
 import {
-  Button,
-  Dialog,
-  EmptyState,
-  Field,
-  MachineBadge,
-  PageHeader,
-  Panel,
-  ScrollRegion,
-  SectionHeading,
-} from '../../ui'
-import {
-  priorityNames,
-  priorityRank,
   activeCase,
   caseHref,
   monitorHref,
   branchHref,
   useOperator,
-  useFilters,
   PriorityBadge,
   CaseBadge,
   OperatorEmpty,
   InlineError,
-  TableSearch,
 } from './shared'
+
+const sourceNames: Record<MaintenanceCase['source'], string> = {
+  Customer: 'Customer',
+  Operator: 'Staff',
+  Telemetry: 'The machine',
+}
 
 type CaseAction = Extract<Command, { type: 'case-action' }>['action']
 
 const caseActions: Record<CaseAction, string> = {
   investigate: 'Start investigation',
-  confirm: 'Confirm fault',
+  confirm: 'Assign repair',
   restrict: 'Restrict machine',
   repair: 'Record repair',
   pass: 'Pass verification',
   fail: 'Fail verification',
-  unconfirmed: 'Close as unconfirmed',
+  unconfirmed: 'Close without repair',
   duplicate: 'Link duplicate',
 }
 
@@ -55,13 +50,14 @@ export function CreateCaseDialog({
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [machineId, setMachineId] = useState(machines.length === 1 ? machines[0].id : '')
+  const type = machines.find((machine) => machine.id === machineId)?.type
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const result = dispatch({
       type: 'create-case',
       machineId,
-      category: String(fields.get('category')),
+      category: String(fields.get('category') ?? ''),
       description: String(fields.get('description')),
       priority: String(fields.get('priority')) as Priority,
     })
@@ -79,7 +75,9 @@ export function CreateCaseDialog({
       <form className="stack op-form" onSubmit={submit}>
         <Field label="Machine">
           <Select required value={machineId} onChange={(event) => setMachineId(event.target.value)}>
-            <option value="">Choose a machine</option>
+            <option value="" hidden>
+              Select a machine
+            </option>
             {machines.map((machine) => (
               <option value={machine.id} key={machine.id}>
                 {ws.shops[machine.shopId]?.name} · {machine.label}
@@ -88,14 +86,13 @@ export function CreateCaseDialog({
           </Select>
         </Field>
         <div className="form-grid">
-          <Field label="Issue category">
-            <input
-              name="category"
-              required
-              maxLength={80}
-              defaultValue=""
-              placeholder="e.g. Door latch fault"
-            />
+          <Field label="Issue">
+            <Select name="category" required defaultValue="" disabled={!type}>
+              <option value="" hidden>
+                {type ? 'Select an issue' : 'Choose the machine first'}
+              </option>
+              {type && issuesFor([type]).map((label) => <option key={label}>{label}</option>)}
+            </Select>
           </Field>
           <Field label="Priority">
             <Select name="priority">
@@ -142,7 +139,9 @@ function CaseActionDialog({
   const [error, setError] = useState('')
   const duplicateCandidates = Object.values(ws.cases).filter(
     (candidate) =>
+      candidate.shopId === entry.shopId &&
       candidate.machineId === entry.machineId &&
+      candidate.place === entry.place &&
       candidate.id !== entry.id &&
       candidate.status !== 'duplicate' &&
       candidate.status !== 'unconfirmed',
@@ -152,9 +151,9 @@ function CaseActionDialog({
     action === 'restrict'
       ? 'The dashboard will show this machine as out of service. Follow your on-site procedure to secure it.'
       : action === 'fail'
-        ? 'The case will return to In Progress. Any existing restriction stays in place.'
+        ? 'The case goes back to In repair. A restricted machine stays restricted.'
         : action === 'pass'
-          ? 'Confirm that the machine passed its checks. This clears the hold for this repair. Other faults or missing updates may still keep it unavailable.'
+          ? 'The machine passed its test. It goes back into service unless another case still holds it.'
           : undefined
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -200,7 +199,9 @@ function CaseActionDialog({
         {action === 'duplicate' && (
           <Field label="Existing case">
             <Select required name="linkedCaseId">
-              <option value="">Choose a case</option>
+              <option value="" hidden>
+                Select a case
+              </option>
               {duplicateCandidates.map((candidate) => (
                 <option key={candidate.id} value={candidate.id}>
                   {candidate.id} · {candidate.category}
@@ -246,12 +247,18 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
   const { ws } = useOperator()
   const [action, setAction] = useState<CaseAction | null>(null)
   const shop = ws.shops[entry.shopId]
-  const machine = ws.machines[entry.machineId]
-  const report = Object.values(ws.reports).find((item) => item.caseId === entry.id)
+  const machine = entry.machineId ? ws.machines[entry.machineId] : undefined
+  const people = reportersOf(ws, entry)
   const history = Object.values(ws.cases)
-    .filter((item) => item.machineId === entry.machineId && item.id !== entry.id)
+    .filter(
+      (item) =>
+        item.shopId === entry.shopId &&
+        item.machineId === entry.machineId &&
+        item.place === entry.place &&
+        item.id !== entry.id,
+    )
     .sort((a, b) => b.createdAt - a.createdAt)
-  const canRestrict = activeCase(entry) && entry.restrictedSince === undefined
+  const canRestrict = machine && activeCase(entry) && entry.restrictedSince === undefined
   const related = history.some(
     (item) => item.status !== 'duplicate' && item.status !== 'unconfirmed',
   )
@@ -259,10 +266,10 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
   return (
     <div className="stack op-page">
       <PageHeader
-        title={entry.id}
-        description={`${shop.name} · ${machine?.label ?? entry.machineId}`}
-        eyebrow="Maintenance case"
-        back={{ to: branchHref('maintenance', shop.id), label: 'Maintenance inbox' }}
+        title={subjectLabel(ws, entry)}
+        description={`${entry.category} · ${shop.name}`}
+        eyebrow={`Case ${entry.id}`}
+        back={{ to: branchHref('maintenance', shop.id), label: 'Reports and repairs' }}
         actions={
           <div className="row wrap">
             <PriorityBadge priority={entry.priority} />
@@ -285,13 +292,8 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
       <div className="op-case-grid">
         <div className="stack">
           <Panel className="op-panel">
-            <SectionHeading title={entry.category} />
-            <p className="op-report-description">{entry.description}</p>
+            {people.length === 0 && <p className="op-report-description">{entry.description}</p>}
             <dl className="op-details">
-              <div>
-                <dt>Source</dt>
-                <dd>{entry.source}</dd>
-              </div>
               <div>
                 <dt>Opened</dt>
                 <dd>
@@ -299,15 +301,13 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
                 </dd>
               </div>
               <div>
+                <dt>Reported by</dt>
+                <dd>{people.length ? peopleText(people.length) : sourceNames[entry.source]}</dd>
+              </div>
+              <div>
                 <dt>Assigned technician</dt>
                 <dd>{entry.assignee || 'Unassigned'}</dd>
               </div>
-              {report && (
-                <div>
-                  <dt>Customer report</dt>
-                  <dd>{report.id}</dd>
-                </div>
-              )}
               {entry.linkedCaseId && (
                 <div>
                   <dt>Linked case</dt>
@@ -319,38 +319,6 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
                 </div>
               )}
             </dl>
-            {report?.photo && (
-              <figure className="op-report-photo">
-                <img src={report.photo} alt="Photo attached to the reported issue" />
-                <figcaption>Photo attached by the customer</figcaption>
-              </figure>
-            )}
-          </Panel>
-          <Panel className="op-panel">
-            <SectionHeading title="Case timeline" />
-            <ol className="op-timeline">
-              {entry.timeline
-                .slice()
-                .reverse()
-                .map((item, index) => (
-                  <li key={`${item.at}-${item.label}-${index}`}>
-                    <strong>{item.label}</strong>
-                    <time>
-                      {fmtDate(item.at)} · {fmtTime(item.at)}
-                    </time>
-                    {item.note && (
-                      <p>
-                        <span className="op-note-label">Staff note</span> {item.note}
-                      </p>
-                    )}
-                    {item.publicNote && (
-                      <p>
-                        <span className="op-note-label">Customer update</span> {item.publicNote}
-                      </p>
-                    )}
-                  </li>
-                ))}
-            </ol>
           </Panel>
         </div>
         <div className="stack">
@@ -402,6 +370,12 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
                   {caseActions.restrict}
                 </Button>
               )}
+              {machine && ['pending', 'investigating'].includes(entry.status) && (
+                <ActionLink to={`/operator/checks/new?branch=${encodeURIComponent(shop.id)}`} variant="secondary">
+                  <ClipboardCheck size={16} aria-hidden="true" />
+                  Check it at the shop
+                </ActionLink>
+              )}
               {!activeCase(entry) && (
                 <p className="op-panel-empty">
                   This case is closed. Its history remains available here.
@@ -412,7 +386,7 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
           {machine && (
             <Panel className="op-panel">
               <SectionHeading
-                title="Machine evidence"
+                title="Machine"
                 action={<MachineBadge state={machineState(ws, machine)} />}
               />
               <dl className="op-details">
@@ -446,6 +420,61 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
           )}
         </div>
       </div>
+      {people.length > 0 && (
+        <Panel className="op-panel">
+          <SectionHeading title="Who reported it" />
+          <ul className="reporters">
+            {people.map((person) => (
+              <li key={person.id}>
+                <span className="reporter-initial" aria-hidden="true">
+                  {person.name.slice(0, 1)}
+                </span>
+                <div>
+                  <strong>{person.name}</strong>
+                  {person.reports.length > 1 && <small>Sent {person.reports.length} reports</small>}
+                  {person.reports.map((report) => (
+                    <div className="reporter-report" key={report.id}>
+                      <p>
+                        <b>{report.category}</b> <time>{ageLabel(ws.now, report.createdAt)}</time>
+                      </p>
+                      <p>{report.description}</p>
+                      {report.photo && (
+                        <img src={report.photo} alt={`Photo from ${person.name} of the reported problem`} />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+      <Panel className="op-panel">
+        <SectionHeading title="Case timeline" />
+        <ol className="op-timeline">
+          {entry.timeline
+            .slice()
+            .reverse()
+            .map((item, index) => (
+              <li key={`${item.at}-${item.label}-${index}`}>
+                <strong>{item.label}</strong>
+                <time>
+                  {fmtDate(item.at)} · {fmtTime(item.at)}
+                </time>
+                {item.note && (
+                  <p>
+                    <span className="op-note-label">Staff note</span> {item.note}
+                  </p>
+                )}
+                {item.publicNote && (
+                  <p>
+                    <span className="op-note-label">Customer update</span> {item.publicNote}
+                  </p>
+                )}
+              </li>
+            ))}
+        </ol>
+      </Panel>
       {action && <CaseActionDialog action={action} entry={entry} onClose={() => setAction(null)} />}
     </div>
   )
@@ -454,46 +483,8 @@ function CaseDetails({ entry }: { entry: MaintenanceCase }) {
 export function OperatorMaintenance() {
   const { caseId } = useParams()
   const { ws, ownerId, cases, machines } = useOperator()
-  const filters = useFilters()
   const [create, setCreate] = useState(false)
   const entry = caseId ? ws.cases[caseId] : undefined
-  const status = filters.value('status', 'all')
-  const priority = filters.value('priority', 'all')
-  const source = filters.value('source', 'all')
-  const machine = filters.value('machine')
-  const sort = filters.value('sort', 'priority')
-  const date = filters.value('date', 'all')
-  const query = filters.value('q').trim().toLowerCase()
-  const found = cases
-    .filter((item) => {
-      const text =
-        `${item.id} ${item.category} ${item.description} ${ws.machines[item.machineId]?.label} ${ws.shops[item.shopId]?.name} ${item.assignee}`.toLowerCase()
-      const statusMatches =
-        status === 'all' || item.status === status || (status === 'open' && activeCase(item))
-      const dateMatches =
-        date === 'all' ||
-        (date === 'today'
-          ? fmtDate(item.createdAt) === fmtDate(ws.now)
-          : item.createdAt <= ws.now && item.createdAt >= ws.now - 7 * 86_400_000)
-      return (
-        statusMatches &&
-        dateMatches &&
-        (!machine || item.machineId === machine) &&
-        (priority === 'all' || item.priority === priority) &&
-        (source === 'all' || item.source === source) &&
-        text.includes(query)
-      )
-    })
-    .sort((a, b) =>
-      sort === 'oldest'
-        ? a.createdAt - b.createdAt
-        : sort === 'latest'
-          ? b.createdAt - a.createdAt
-          : Number(activeCase(b)) - Number(activeCase(a)) ||
-            priorityRank[b.priority] - priorityRank[a.priority] ||
-            a.createdAt - b.createdAt,
-    )
-
   if (caseId)
     return entry && ws.shops[entry.shopId]?.ownerId === ownerId ? (
       <CaseDetails key={entry.id} entry={entry} />
@@ -504,142 +495,20 @@ export function OperatorMaintenance() {
   return (
     <div className="stack op-page">
       <PageHeader
-        title="Maintenance inbox"
-        description="Review reports, coordinate repairs and verify machines before returning them to service."
+        title="Reports and repairs"
+        description="Customer reports and repair jobs at your shops."
         actions={
-          <Button variant="primary" onClick={() => setCreate(true)} disabled={!machines.length}>
+          <Button onClick={() => setCreate(true)} disabled={!machines.length}>
             <Wrench size={17} />
             Create request
           </Button>
         }
       />
-      <div className="op-counts">
-        {(['pending', 'investigating', 'progress', 'verification', 'resolved'] as const).map(
-          (stage) => (
-            <Button
-              key={stage}
-              className="op-count"
-              variant={status === stage ? 'primary' : 'secondary'}
-              aria-pressed={status === stage}
-              onClick={() => filters.set('status', status === stage ? 'all' : stage)}
-            >
-              <strong>{cases.filter((item) => item.status === stage).length}</strong>
-              {caseStatusLabels[stage]}
-            </Button>
-          ),
-        )}
-      </div>
       <Panel className="op-panel">
-        <div className="op-filter-grid op-filter-wide">
-          <TableSearch
-            label="Search cases"
-            value={filters.value('q')}
-            onChange={(value) => filters.set('q', value)}
-            placeholder="Case, issue or branch"
-          />
-          <Field label="Status">
-            <Select value={status} onChange={(event) => filters.set('status', event.target.value)}>
-              <option value="all">All statuses</option>
-              <option value="open">Open cases</option>
-              {Object.entries(caseStatusLabels).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Priority">
-            <Select
-              value={priority}
-              onChange={(event) => filters.set('priority', event.target.value)}
-            >
-              <option value="all">All priorities</option>
-              {Object.entries(priorityNames).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Source">
-            <Select value={source} onChange={(event) => filters.set('source', event.target.value)}>
-              <option value="all">All sources</option>
-              <option>Customer</option>
-              <option>Operator</option>
-              <option>Telemetry</option>
-            </Select>
-          </Field>
-          <Field label="Opened">
-            <Select value={date} onChange={(event) => filters.set('date', event.target.value)}>
-              <option value="all">All dates</option>
-              <option value="today">Today</option>
-              <option value="week">Past 7 days</option>
-            </Select>
-          </Field>
-          <Field label="Sort by">
-            <Select value={sort} onChange={(event) => filters.set('sort', event.target.value)}>
-              <option value="priority">Highest priority first</option>
-              <option value="oldest">Oldest first</option>
-              <option value="latest">Newest first</option>
-            </Select>
-          </Field>
-        </div>
-        <div className="op-results">
-          <span role="status">
-            {found.length} {found.length === 1 ? 'case' : 'cases'}
-            {machine &&
-              ` · ${machines.find((item) => item.id === machine)?.label ?? 'Selected machine'}`}
-          </span>
-          <Button variant="ghost" onClick={filters.clear}>
-            Clear filters
-          </Button>
-        </div>
-        {found.length ? (
-          <ScrollRegion label="Maintenance cases">
-            <table className="table op-table case-table">
-              <thead>
-                <tr>
-                  <th scope="col">Case</th>
-                  <th scope="col">Machine</th>
-                  <th scope="col">Priority</th>
-                  <th scope="col">Assigned to</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Age</th>
-                </tr>
-              </thead>
-              <tbody>
-                {found.map((item) => (
-                  <tr key={item.id}>
-                    <th scope="row">
-                      <Link to={caseHref(item.id)} className="op-text-link">
-                        {item.id} · {item.category}
-                      </Link>
-                      <span className="op-table-meta">{item.source}</span>
-                    </th>
-                    <td>
-                      {ws.machines[item.machineId]?.label}
-                      <span className="op-table-meta">{ws.shops[item.shopId]?.name}</span>
-                    </td>
-                    <td>
-                      <PriorityBadge priority={item.priority} />
-                    </td>
-                    <td>{item.assignee || 'Unassigned'}</td>
-                    <td>
-                      <CaseBadge status={item.status} />
-                    </td>
-                    <td>{ageLabel(ws.now, item.createdAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ScrollRegion>
-        ) : (
-          <EmptyState
-            title="No matching cases"
-            description="Try changing your filters or choosing another branch."
-          />
-        )}
+        <SectionHeading title="Needs attention" description="Most reported first" />
+        <AttentionChart ws={ws} cases={cases} />
       </Panel>
+      <ReportList />
       {create && <CreateCaseDialog machines={machines} onClose={() => setCreate(false)} />}
     </div>
   )

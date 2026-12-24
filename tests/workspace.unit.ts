@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyCommand } from '../src/domain/commands'
-import { customerActivity, laundryTimer } from '../src/domain/activity'
+import { alertSettings, customerActivity, laundryTimer, upcomingAlerts } from '../src/domain/activity'
 import { createSeed, DEMO_AFTER } from '../src/domain/seed'
 import {
   CUSTOMER_ID,
@@ -80,13 +80,40 @@ describe('LaundryLoop workspace', () => {
   it('sends a picked reminder once and lets one machine override the usual early warning', () => {
     let ws = change(createSeed(), { type: 'add-laundry', machineId: running })
     const id = Object.keys(ws.tracking)[0]
-    ws = change(ws, { type: 'laundry-alerts', id, alerts: false, remindBefore: 5, remindIn: 2 })
+    ws = change(ws, { type: 'laundry-alerts', id, alerts: false, remindIn: 2 })
+    ws = change(ws, { type: 'save-alert-settings', laundryId: id, settings: { reminders: [5], push: true, sound: false } })
     expect(applyCommand(ws, { type: 'laundry-alerts', id, remindIn: 500 }, 'owner-01').result.ok).toBe(false)
     for (let minute = 0; minute < 10; minute++) ws = change(ws, { type: 'advance-time', minutes: 1 })
     const sent = Object.keys(ws.notifications).filter((key) => key.includes(id))
     expect(sent.filter((key) => key.startsWith('picked:'))).toHaveLength(1)
     expect(sent.filter((key) => key.startsWith('early:'))).toHaveLength(1)
     expect(sent.filter((key) => key.endsWith(':complete'))).toHaveLength(0)
+    expect(ws.notifications[`early:${id}:5`]).toMatchObject({ push: true, sound: false })
+  })
+
+  it('sends every reminder picked and lists them beforehand', () => {
+    let ws = change(createSeed(), { type: 'add-laundry', machineId: ready })
+    const id = Object.keys(ws.tracking)[0]
+    ws = change(ws, { type: 'save-alert-settings', laundryId: id, settings: { reminders: [5, 20, 10], push: false, sound: true } })
+    ws = change(ws, { type: 'simulate-machine', machineId: ready, action: 'start', durationMinutes: 30 })
+    expect(upcomingAlerts(ws, ws.tracking[id]).map((item) => (item.at - ws.now) / 60_000)).toEqual([10, 20, 25, 30])
+    for (let minute = 0; minute < 30; minute++) ws = change(ws, { type: 'advance-time', minutes: 1 })
+    const sent = Object.keys(ws.notifications).filter((key) => key.includes(id))
+    expect(sent.sort()).toEqual([`cycle:${id}:complete`, `early:${id}:10`, `early:${id}:20`, `early:${id}:5`])
+  })
+
+  it('keeps choices for one laundry and choices for future laundry apart', () => {
+    let ws = change(createSeed(), { type: 'add-laundry', machineId: running })
+    const first = Object.keys(ws.tracking)[0]
+    ws = change(ws, { type: 'save-alert-settings', settings: { reminders: [15], push: true, sound: false } })
+    ws = change(ws, { type: 'add-laundry', machineId: ready })
+    const second = Object.keys(ws.tracking).find((id) => id !== first)!
+    expect(alertSettings(ws, ws.tracking[first])).toEqual({ reminders: [10, 5], push: false, sound: true })
+    expect(alertSettings(ws, ws.tracking[second])).toEqual({ reminders: [15], push: true, sound: false })
+    ws = change(ws, { type: 'save-alert-settings', laundryId: second, settings: { reminders: [], push: false, sound: true } })
+    expect(alertSettings(ws).reminders).toEqual([15])
+    const wrong = { type: 'save-alert-settings', settings: { reminders: [7], push: false, sound: true } } as const
+    expect(applyCommand(ws, { ...wrong, settings: { ...wrong.settings, reminders: [7] } }, 'owner-01').result.ok).toBe(false)
   })
 
   it('announces a machine once however it becomes free', () => {
@@ -116,8 +143,10 @@ describe('LaundryLoop workspace', () => {
 
   it('warns the customer early, once, for the lead time they chose', () => {
     const early = (remindBefore: number) => {
+      // Saves made before several reminders could be picked hold a single number.
       const seed = createSeed()
-      const set = change(seed, { type: 'save-preferences', preferences: { ...seed.preferences, remindBefore } })
+      const { reminders: _, ...older } = seed.preferences
+      const set = change(seed, { type: 'save-preferences', preferences: { ...older, remindBefore } })
       const tracked = change(set, { type: 'add-laundry', machineId: running })
       const near = change(tracked, { type: 'advance-time', minutes: 4 })
       const later = change(near, { type: 'advance-time', minutes: 1 })
@@ -177,8 +206,9 @@ describe('LaundryLoop workspace', () => {
   it('keeps a restriction through failed verification and feed loss', () => {
     const reported = change(createSeed(), {
       type: 'submit-report',
-      machineId: ready,
-      category: 'Unusual noise',
+      shopId: lagoon,
+      machineIds: [ready],
+      category: 'Loud noise or shaking',
       description: 'There is a loud scraping noise.',
     })
     const report = Object.values(reported.reports).at(-1)!
@@ -233,8 +263,9 @@ describe('LaundryLoop workspace', () => {
   it('rejects cross-owner maintenance changes', () => {
     const reported = change(createSeed(), {
       type: 'submit-report',
-      machineId: ready,
-      category: 'Unusual noise',
+      shopId: lagoon,
+      machineIds: [ready],
+      category: 'Loud noise or shaking',
       description: 'There is a loud scraping noise.',
     })
     const caseId = Object.values(reported.reports).at(-1)!.caseId

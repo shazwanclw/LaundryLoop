@@ -1,8 +1,10 @@
 import './operator.css'
+import './operator/reports.css'
 
 export { OperatorOverview } from './operator/overview'
 export { OperatorMachines } from './operator/machines'
 export { OperatorMaintenance } from './operator/maintenance'
+export { OperatorChecks, OperatorNewCheck, OperatorCheckDetail } from './operator/checks'
 export { OperatorQueues, OperatorOrders } from './operator/queue'
 export { OperatorBranches, OperatorIntegrations } from './operator/branches'
 export { OperatorHours, OperatorSettings } from './operator/settings'

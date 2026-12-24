@@ -237,7 +237,7 @@ export function OperatorAnalytics() {
             <tbody>{downtime.map((record) => {
               const start = record.restrictedSince ?? (record.closedAt ?? ws.now) - record.downtimeMinutes * 60_000
               const restricted = Math.max(0, Math.min(record.closedAt ?? ws.now, analyticsDayStart(to) + day) - Math.max(start, analyticsDayStart(from)))
-              return <tr key={record.id}><th scope="row"><Link to={`/operator/maintenance/${record.id}`}>{record.id}</Link><small className="analytics-table-detail">{record.category}</small></th><td>{ws.machines[record.machineId]?.label ?? record.machineId}</td><td>{duration(restricted / 60_000)}</td></tr>
+              return <tr key={record.id}><th scope="row"><Link to={`/operator/maintenance/${record.id}`}>{record.id}</Link><small className="analytics-table-detail">{record.category}</small></th><td>{ws.machines[record.machineId ?? '']?.label ?? record.machineId}</td><td>{duration(restricted / 60_000)}</td></tr>
             })}</tbody>
           </table></ScrollRegion> : <p className="muted">No recorded maintenance restrictions match these filters.</p>}
         </Panel>

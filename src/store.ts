@@ -1,8 +1,10 @@
 import { create } from 'zustand'
 import { applyCommand } from './domain/commands'
+import { addExamples } from './domain/examples'
+import { reportPlaces } from './domain/issues'
 import { accepted, rejected } from './domain/mutations'
 import { createSeed, MINUTE } from './domain/seed'
-import type { Command, Result, Workspace } from './domain/types'
+import type { Command, PlaceId, Result, Workspace } from './domain/types'
 import { localDemo } from './team/mode'
 import { newId } from './id'
 
@@ -11,7 +13,7 @@ const MAX_SNAPSHOT = 3_500_000
 const OWNER_DEFAULT = 'owner-01'
 
 type StorageStatus = 'saved' | 'memory' | 'cloud'
-type FlashTone = 'success' | 'error'
+type FlashTone = 'success' | 'error' | 'alert'
 const clockDriverId = newId()
 
 export const canRunAutomaticClock = (ws: Workspace) => localDemo || ws.clockDriverId === clockDriverId
@@ -25,11 +27,11 @@ interface WorkspaceStore extends Snapshot {
   storageStatus: StorageStatus
   workspaceRevision: number
   teamConflict: boolean
-  toast?: { message: string; tone: FlashTone; id: number }
+  toast?: { message: string; tone: FlashTone; id: number; detail?: string; href?: string }
   dispatch: (command: Command) => Result
   setOwner: (id: string) => void
   setBranch: (id: string) => void
-  flash: (message: string, tone?: FlashTone) => void
+  flash: (message: string, tone?: FlashTone, more?: { detail: string; href?: string }) => void
   dismissToast: () => void
   reset: () => Result
   exportSnapshot: () => string
@@ -80,7 +82,34 @@ const retiredWording = [
   ['Simulated controller reported', 'The machine controller reported'],
   ['The simulated integration reported', 'The machine feed reported'],
   ['Check the simulated source and', 'Check the source and'],
+  ['"Fault verified"', '"Reported by the machine"'],
+  ['"Fault confirmed"', '"Repair assigned"'],
+  ['"Closed without confirmation"', '"Closed without repair"'],
+  ['"Problem found in machine check"', '"Repair needed after machine check"'],
+  ['"Working in machine check"', '"Working at the machine check"'],
+  ['Staff confirmed the issue and are arranging', 'Staff are arranging'],
+  ['Staff are reviewing this report.', 'Staff are looking into it.'],
+  ['Staff checked and could not find the problem.', 'Staff checked and no repair was needed.'],
+  ['at the shop, found the problem and are arranging', 'at the shop and are arranging'],
+  ['at the shop, found the problem and took it out of service.', 'at the shop and took it out of service until it is repaired.'],
+  [' report · Pending review"', ' report · New"'],
+  [' report · Under investigation"', ' report · Being checked"'],
+  [' report · In progress"', ' report · In repair"'],
+  [' report · Awaiting verification"', ' report · Being tested"'],
+  [' report · Resolved"', ' report · Fixed"'],
+  [' report · No problem found"', ' report · Closed"'],
 ] as const
+
+/** What a new visitor starts with. */
+export function startingWorkspace() {
+  const ws = createSeed()
+  addExamples(ws)
+  return ws
+}
+
+/** A report or case is about a machine that exists, or about a place in the shop. */
+const hasSubject = (ws: Workspace, item: { machineId?: string; place?: PlaceId }) =>
+  item.place ? Object.hasOwn(reportPlaces, item.place) : Boolean(ws.machines[item.machineId ?? ''])
 
 function decodeSnapshot(raw: string): Snapshot | undefined {
   if (raw.length > MAX_SNAPSHOT) return undefined
@@ -148,15 +177,19 @@ function decodeSnapshot(raw: string): Snapshot | undefined {
       ) ||
       Object.values(ws.orders).some((order) => !ws.tickets[order.ticketId]) ||
       Object.values(ws.reports).some(
-        (report) => !ws.cases[report.caseId] || !ws.machines[report.machineId],
+        (report) => !ws.cases[report.caseId] || !hasSubject(ws, report),
       ) ||
       Object.values(ws.cases).some(
-        (item) => !Array.isArray(item.timeline) || !ws.machines[item.machineId],
+        (item) => !Array.isArray(item.timeline) || !hasSubject(ws, item),
       ) ||
       Object.values(ws.tracking).some((item) => !ws.machines[item.machineId]) ||
-      typeof ws.preferences.displayName !== 'string'
+      typeof ws.preferences.displayName !== 'string' ||
+      (ws.checks !== undefined &&
+        (!record(ws.checks) || Object.values(ws.checks).some((check) => !ws.shops[check.shopId] || !Array.isArray(check.results))))
     )
       return undefined
+    // Saves from before machine checks get the same starting history as a new workspace.
+    if (!ws.checks) addExamples(ws)
 
     const ownerId =
       typeof parsed.ownerId === 'string' && ws.owners[parsed.ownerId]
@@ -178,7 +211,7 @@ function decodeSnapshot(raw: string): Snapshot | undefined {
 }
 
 function readInitial(): Snapshot & { storageStatus: StorageStatus } {
-  const fallback: Snapshot = { ws: createSeed(), ownerId: OWNER_DEFAULT, branchId: '' }
+  const fallback: Snapshot = { ws: startingWorkspace(), ownerId: OWNER_DEFAULT, branchId: '' }
   if (!localDemo) return { ...fallback, storageStatus: 'cloud' }
   try {
     const snapshot = decodeSnapshot(window.localStorage.getItem(STORAGE_KEY) ?? '') ?? fallback
@@ -267,15 +300,15 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => ({
     if (id && state.ws.shops[id]?.ownerId !== state.ownerId) return
     set({ branchId: id, storageStatus: persist({ ...state, branchId: id }) })
   },
-  flash(message, tone = 'success') {
-    set({ toast: { message, tone, id: Date.now() } })
+  flash(message, tone = 'success', more) {
+    set({ toast: { message, tone, id: Date.now(), ...more } })
   },
   dismissToast() {
     set({ toast: undefined })
   },
   reset() {
     if (get().teamConflict) return rejected('Load the latest save before resetting the workspace.')
-    const next = { ws: createSeed(), ownerId: OWNER_DEFAULT, branchId: '' }
+    const next = { ws: startingWorkspace(), ownerId: OWNER_DEFAULT, branchId: '' }
     set({ ...next, storageStatus: persist(next), workspaceRevision: get().workspaceRevision + 1 })
     return accepted()
   },

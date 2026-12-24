@@ -1,7 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Workspace } from '../domain/types'
-import { decodeTeamWorkspace, readPreviousBrowserWorkspace } from '../store'
-import { createSeed } from '../domain/seed'
+import { decodeTeamWorkspace, readPreviousBrowserWorkspace, startingWorkspace } from '../store'
 import type { TeamRepository, TeamVersion } from './sync'
 
 const projectUrl = import.meta.env.VITE_SUPABASE_URL?.trim()
@@ -127,7 +126,7 @@ async function createWorkspace(supabase: SupabaseClient) {
   }
   // The old workspace might have been left in automatic mode in another tab.
   const state: Workspace = {
-    ...(initial ?? createSeed()),
+    ...(initial ?? startingWorkspace()),
     clockMode: 'presentation',
     clockDriverId: undefined,
   }

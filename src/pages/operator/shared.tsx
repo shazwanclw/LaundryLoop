@@ -53,6 +53,8 @@ export const stateOrder: MachineState[] = [
 export const activeCase = (entry: MaintenanceCase) =>
   entry.status !== 'resolved' && entry.status !== 'duplicate' && entry.status !== 'unconfirmed'
 
+export const inRepair = (entry: MaintenanceCase) => entry.status === 'progress' || entry.status === 'verification'
+
 export const caseHref = (id: string) => `/operator/maintenance/${id}`
 
 export const monitorHref = (id: string) => `/operator/machines/${id}`
@@ -99,6 +101,14 @@ export function useFilters() {
       else changed.delete(name)
       setParams(changed, { replace: true })
     },
+    /** Several at once. An empty value removes that filter. */
+    setAll: (values: Record<string, string>) => {
+      const changed = new URLSearchParams(params)
+      for (const [name, value] of Object.entries(values))
+        if (value) changed.set(name, value)
+        else changed.delete(name)
+      setParams(changed, { replace: true })
+    },
     clear: () =>
       setParams(params.get('branch') ? { branch: params.get('branch')! } : {}, { replace: true }),
   }
@@ -107,7 +117,7 @@ export function useFilters() {
 export function PriorityBadge({ priority }: { priority: Priority }) {
   return (
     <Badge tone={priority === 'urgent' ? 'red' : priority === 'high' ? 'amber' : 'neutral'}>
-      {priorityNames[priority]}
+      {priorityNames[priority]}{priority === 'high' && ' priority'}
     </Badge>
   )
 }

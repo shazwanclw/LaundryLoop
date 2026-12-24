@@ -1,10 +1,11 @@
+import { alertSettings } from './activity'
 import { createCase, isClosedCase } from './maintenance'
 import { accepted, nextId, notify, rejected } from './mutations'
 import { DEMO_AFTER, DEMO_START, MINUTE } from './seed'
 import { currentCycle, getHoursInfo, machineState, money, shopAvailability, shopMachines } from './selectors'
-import type { Command, Cycle, Machine, Result, Workspace } from './types'
+import type { Command, Cycle, Machine, Result, Tracking, Workspace } from './types'
 
-function recordMachine(
+export function recordMachine(
   ws: Workspace,
   machine: Machine,
   state: Machine['state'],
@@ -41,6 +42,12 @@ function startCycle(ws: Workspace, machine: Machine, minutes: number) {
   return id
 }
 
+/** How this laundry's notifications reach the customer. */
+function channels(ws: Workspace, item: Tracking) {
+  const { push, sound } = alertSettings(ws, item)
+  return { push, sound }
+}
+
 function finishCycle(ws: Workspace, machine: Machine, cycle: Cycle, at: number) {
   cycle.finishedAt = at
   recordMachine(ws, machine, 'completed', 'Cycle finished · awaiting readiness', at)
@@ -63,6 +70,7 @@ function finishCycle(ws: Workspace, machine: Machine, cycle: Cycle, at: number) 
         shopId: machine.shopId,
         createdAt: at,
         href: `/customer/my-laundry?session=${item.id}`,
+        ...channels(ws, item),
       })
   }
 }
@@ -110,7 +118,7 @@ export function simulateMachine(
       )
       return accepted(
         existing?.id ??
-          createCase(ws, machine, {
+          createCase(ws, { shopId: machine.shopId, machineId: machine.id }, {
             category: 'Controller fault',
             description: 'The machine feed reported a verified equipment fault.',
             source: 'Telemetry',
@@ -121,34 +129,37 @@ export function simulateMachine(
   }
 }
 
-/** The early reminder the customer asked for, sent once as the clock passes it. */
+/** The reminders the customer asked for before the end, each sent once as the clock passes it. */
 function remindEarly(ws: Workspace, before: number) {
   for (const item of Object.values(ws.tracking)) {
     const machine = ws.machines[item.machineId]
-    // A choice made for one machine wins over the usual one, which needs that machine's alerts on.
-    const lead = (item.remindBefore ?? (item.alerts ? ws.preferences.remindBefore : 0) ?? 0) * MINUTE
-    const due = item.endsAt - lead
     if (
       !machine ||
-      !lead ||
       item.completedAt !== undefined ||
       item.stoppedAt !== undefined ||
-      due <= before ||
-      due > ws.now ||
       item.endsAt <= ws.now ||
       (item.kind === 'verified' &&
         (!item.cycleId || !machine.supportsTimer || !ws.integrations[machine.shopId].connected))
     )
       continue
+    // When the clock jumps past several at once, only the latest one is still useful.
+    const minutes = alertSettings(ws, item)
+      .reminders.filter((choice) => {
+        const due = item.endsAt - choice * MINUTE
+        return due > before && due <= ws.now
+      })
+      .sort((a, b) => a - b)[0]
+    if (minutes === undefined) continue
     notify(ws, {
-      id: `early:${item.id}`,
+      id: `early:${item.id}:${minutes}`,
       role: 'customer',
       category: 'cycle',
       title: `${machine.label} · ${Math.ceil((item.endsAt - ws.now) / MINUTE)} min left`,
       body: `Time to head back to ${ws.shops[machine.shopId].name}.`,
       shopId: machine.shopId,
-      createdAt: due,
+      createdAt: item.endsAt - minutes * MINUTE,
       href: `/customer/my-laundry?session=${item.id}`,
+      ...channels(ws, item),
     })
   }
 }
@@ -212,6 +223,7 @@ export function moveClock(ws: Workspace, at: number) {
       shopId,
       createdAt: item.remindAt,
       href: `/customer/my-laundry?session=${item.id}`,
+      ...channels(ws, item),
     })
     delete item.remindAt
   }
@@ -234,6 +246,7 @@ export function moveClock(ws: Workspace, at: number) {
         body: 'Your timer ended. Check the machine at the shop.',
         createdAt: item.endsAt,
         href: `/customer/my-laundry?session=${item.id}`,
+        ...channels(ws, item),
       })
   }
 

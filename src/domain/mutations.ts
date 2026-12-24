@@ -22,5 +22,11 @@ export function notify(
     (message.role === 'customer' && ws.preferences.alerts[message.category] === false)
   )
     return
-  ws.notifications[message.id] = { ...message, createdAt: message.createdAt ?? ws.now, read: false }
+  ws.notifications[message.id] = {
+    push: ws.preferences.push ?? false,
+    sound: ws.preferences.sound ?? true,
+    ...message,
+    createdAt: message.createdAt ?? ws.now,
+    read: false,
+  }
 }
